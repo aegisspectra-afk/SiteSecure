@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { OnboardingForm } from "../src/components/OnboardingForm";
 import { he } from "../src/i18n/he";
@@ -98,6 +98,45 @@ describe("OnboardingForm", () => {
       />,
     );
     expect(screen.getByText(he.onboardingBetaTitle, { exact: false })).toBeInTheDocument();
+  });
+
+  it("moves focus to the first invalid field and ties the business-type error to its group", () => {
+    const onCreateWorkspace = vi.fn();
+    render(
+      <OnboardingForm
+        profileDone
+        onSaveProfile={vi.fn()}
+        onCreateWorkspace={onCreateWorkspace}
+        onEnter={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: he.profileContinue }));
+    expect(screen.getByLabelText(he.businessName)).toHaveFocus();
+    const group = screen.getByRole("radiogroup", { name: he.businessType });
+    expect(group).toHaveAttribute("aria-invalid", "true");
+    expect(group).toHaveAttribute("aria-describedby", "onboarding-business-type-error");
+    expect(document.getElementById("onboarding-business-type-error")).toHaveAttribute("role", "alert");
+    expect(onCreateWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("focuses the business-type group when only the type is missing, and arrow keys move the choice", () => {
+    render(
+      <OnboardingForm
+        profileDone
+        initialWorkspaceName="מגן אבטחה"
+        onSaveProfile={vi.fn()}
+        onCreateWorkspace={vi.fn()}
+        onEnter={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: he.profileContinue }));
+    const radios = screen.getAllByRole("radio");
+    expect(radios[0]).toHaveFocus();
+    fireEvent.keyDown(radios[0], { key: "ArrowDown" });
+    expect(radios[1]).toHaveFocus();
+    expect(radios[1]).toHaveAttribute("aria-checked", "true");
+    expect(radios[0]).toHaveAttribute("aria-checked", "false");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
 
@@ -232,9 +271,9 @@ describe("appNav", () => {
     expect(kinds("technician", solo)[0]).toBe("/app/today");
     expect(kinds("technician", solo)).toContain("/app/customers");
     expect(kinds("technician", solo)).toContain("work");
-    expect(kinds("technician", solo)).toContain("/app/tasks");
+    expect(kinds("technician", solo)).not.toContain("/app/tasks");
     expect(kinds("technician", solo)).toContain("more");
-    expect(kinds("technician", solo).length).toBeLessThanOrEqual(5);
+    expect(kinds("technician", solo).length).toBeLessThanOrEqual(4);
 
     expect(kinds("sales", solo)[0]).toBe("/app/dashboard");
     expect(kinds("sales", solo)).toContain("/app/customers");
@@ -254,7 +293,7 @@ describe("appNav", () => {
 
     expect(kinds("technician", solo)[0]).toBe("/app/today");
     expect(kinds("manager", solo)[0]).toBe("/app/dashboard");
-    expect(bottomNav("owner", solo).length).toBeLessThanOrEqual(5);
+    expect(bottomNav("owner", solo).length).toBeLessThanOrEqual(4);
 
     const owned = new Set(appNav("owner", solo).flatMap((group) => group.items.map((item) => item.to)));
     for (const item of bottomNav("owner", solo)) {
@@ -267,7 +306,7 @@ describe("appNav", () => {
     const morePaths = more.flatMap((g) => g.items.map((i) => i.to));
     expect(morePaths).not.toContain("/app/dashboard");
     expect(morePaths).not.toContain("/app/customers");
-    expect(morePaths).not.toContain("/app/tasks");
+    expect(morePaths).toContain("/app/tasks");
     expect(morePaths).toContain("/app/projects");
     expect(morePaths).toContain("/app/quotes");
     expect(morePaths).toContain("/app/leads");

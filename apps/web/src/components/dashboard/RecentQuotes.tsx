@@ -4,10 +4,11 @@ import { Link } from "@tanstack/react-router";
 import { he } from "../../i18n/he";
 import { formatMoney, quoteStatusLabel, quoteStatusTone } from "../../lib/quotes";
 import { relativeAgeLabel } from "../../lib/relative-age";
+import { DashEmpty, DashPanel, DashPanelHeader, dashLinkClass, dashRowClass } from "./dash-ui";
 
 const MAX_RECENT = 5;
 
-/** DASH-5 — dense quote list (not an admin table). */
+/** Dense quote list (not an admin table). */
 export function RecentQuotes({
   quotes,
   embedded = false,
@@ -19,28 +20,21 @@ export function RecentQuotes({
 
   if (!rows.length) {
     const empty = (
-      <div className="ops-recent-empty" data-testid="recent-quotes-empty">
-        <p className="text-sm font-medium text-fg">{he.recentQuotesEmptyTitle}</p>
-        <p className="mt-1 text-sm text-fg-muted">{he.recentQuotesEmptyBody}</p>
+      <div data-testid="recent-quotes-empty">
+        <DashEmpty title={he.recentQuotesEmptyTitle} body={he.recentQuotesEmptyBody} />
       </div>
     );
     if (embedded) return empty;
     return (
-      <section
-        className="ops-recent-panel is-dash5"
-        aria-labelledby="recent-quotes-heading"
-        data-testid="recent-quotes"
-      >
-        <h2 id="recent-quotes-heading" className="ops-section-title is-secondary">
-          {he.recentQuotesTitle}
-        </h2>
+      <DashPanel aria-labelledby="recent-quotes-heading" data-testid="recent-quotes">
+        <DashPanelHeader title={he.recentQuotesTitle} titleId="recent-quotes-heading" />
         {empty}
-      </section>
+      </DashPanel>
     );
   }
 
   const list = (
-    <ul className="ops-recent-list is-dash5">
+    <ul className="flex flex-col divide-y divide-border">
       {rows.map((quote) => {
         const title = quote.title?.trim() || quote.customer_name?.trim() || "—";
         const customer = quote.customer_name?.trim();
@@ -50,40 +44,38 @@ export function RecentQuotes({
             <Link
               to="/app/quotes/$quoteId"
               params={{ quoteId: quote.id }}
-              className="ops-recent-row is-dash5"
+              className={dashRowClass(true)}
               data-testid="recent-quote-row"
             >
-              <div className="ops-recent-row-main min-w-0">
-                <p className="ops-recent-row-title truncate">{title}</p>
-                <p className="ops-recent-row-meta">
-                  <span className="ops-recent-number ltr-meta" dir="ltr">
+              <span className="flex min-w-0 flex-1 flex-col gap-1" data-testid="recent-quote-primary">
+                <span className="text-body font-semibold text-fg [overflow-wrap:anywhere]" data-testid="recent-quote-title">
+                  {title}
+                </span>
+                <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-body-sm text-fg-muted">
+                  <bdi className="tabular-nums" dir="ltr" data-testid="recent-quote-number">
                     {quote.number}
-                  </span>
+                  </bdi>
                   {customer && customer !== title ? (
                     <>
-                      <span className="ops-recent-meta-sep" aria-hidden>
-                        ·
-                      </span>
-                      <span className="truncate">{customer}</span>
+                      <span aria-hidden>·</span>
+                      <span className="[overflow-wrap:anywhere]">{customer}</span>
                     </>
                   ) : null}
                   {updated ? (
                     <>
-                      <span className="ops-recent-meta-sep" aria-hidden>
-                        ·
-                      </span>
+                      <span aria-hidden>·</span>
                       <span>{updated}</span>
                     </>
                   ) : null}
-                </p>
-              </div>
-              <div className="ops-recent-row-trailing">
-                <span className="ops-recent-amount tabular-nums ltr-meta" dir="ltr">
-                  {formatMoney(quote.total_gross)}
                 </span>
                 <Status label={quoteStatusLabel(quote.status)} tone={quoteStatusTone(quote.status)} />
-                <span className="ops-recent-open">{he.recentQuotesOpen}</span>
-              </div>
+              </span>
+              <span className="flex shrink-0 flex-col items-end gap-1 text-end">
+                <bdi className="text-body font-semibold tabular-nums text-fg" dir="ltr" data-testid="recent-quote-amount">
+                  {formatMoney(quote.total_gross)}
+                </bdi>
+                <span className="text-body-sm font-medium text-action-text">{he.recentQuotesOpen}</span>
+              </span>
             </Link>
           </li>
         );
@@ -94,27 +86,24 @@ export function RecentQuotes({
   if (embedded) {
     return (
       <div data-testid="recent-quotes">
-        <h3 className="ops-section-title is-secondary">{he.recentQuotesTitle}</h3>
+        <h3 className="text-h4 text-fg">{he.recentQuotesTitle}</h3>
         {list}
       </div>
     );
   }
 
   return (
-    <section
-      className={`ops-recent-panel is-dash5${rows.length <= 2 ? " is-compact" : ""}`}
-      aria-labelledby="recent-quotes-heading"
-      data-testid="recent-quotes"
-    >
-      <div className="ops-section-head">
-        <h2 id="recent-quotes-heading" className="ops-section-title is-secondary">
-          {he.recentQuotesTitle}
-        </h2>
-        <Link to="/app/quotes" className="ops-section-link">
-          {he.recentQuotesViewAll}
-        </Link>
-      </div>
+    <DashPanel aria-labelledby="recent-quotes-heading" data-testid="recent-quotes">
+      <DashPanelHeader
+        title={he.recentQuotesTitle}
+        titleId="recent-quotes-heading"
+        action={
+          <Link to="/app/quotes" className={dashLinkClass}>
+            {he.recentQuotesViewAll}
+          </Link>
+        }
+      />
       {list}
-    </section>
+    </DashPanel>
   );
 }

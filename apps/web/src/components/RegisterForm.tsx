@@ -6,12 +6,14 @@ import { AuthAlert, AuthField, AuthForm, PasswordField, PasswordStrength } from 
 
 const schema = z
   .object({
-    fullName: z.string().min(2, he.nameMin),
-    email: z.string().email(he.invalidEmail),
+    fullName: z.string().refine((v) => v.trim().length >= 2, he.nameMin),
+    email: z.string().trim().email(he.invalidEmail),
     password: z.string().min(8, he.passwordMin),
     confirm: z.string().min(8, he.passwordMin),
   })
   .refine((v) => v.password === v.confirm, { message: he.passwordMismatch, path: ["confirm"] });
+
+const FIELD_ORDER = ["fullName", "email", "password", "confirm"] as const;
 
 export function RegisterForm({
   onSubmit,
@@ -29,6 +31,15 @@ export function RegisterForm({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const busy = Boolean(loading);
 
+  function clearError(key: string) {
+    setFieldErrors((current) => {
+      if (!current[key]) return current;
+      const rest = { ...current };
+      delete rest[key];
+      return rest;
+    });
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (busy) return;
@@ -37,9 +48,11 @@ export function RegisterForm({
       const next: Record<string, string> = {};
       for (const issue of parsed.error.issues) {
         const key = String(issue.path[0]);
-        next[key] = issue.message;
+        if (!next[key]) next[key] = issue.message;
       }
       setFieldErrors(next);
+      const first = FIELD_ORDER.find((key) => next[key]);
+      if (first) document.getElementById(first)?.focus();
       return;
     }
     setFieldErrors({});
@@ -51,19 +64,18 @@ export function RegisterForm({
   }
 
   return (
-    <AuthForm
-      onSubmit={handleSubmit}
-      aria-busy={busy || undefined}
-      className={error || Object.keys(fieldErrors).length ? "ss-auth-shake" : undefined}
-    >
+    <AuthForm onSubmit={handleSubmit} aria-busy={busy || undefined} className="gap-5">
       <AuthField
         id="fullName"
         name="fullName"
         label={he.fullName}
         autoComplete="name"
-        appearance="comfortable"
+        enterKeyHint="next"
         value={fullName}
-        onChange={(ev) => setFullName(ev.target.value)}
+        onChange={(ev) => {
+          setFullName(ev.target.value);
+          clearError("fullName");
+        }}
         error={fieldErrors.fullName}
         disabled={busy}
       />
@@ -72,46 +84,53 @@ export function RegisterForm({
         name="email"
         label={he.email}
         type="email"
+        inputMode="email"
         autoComplete="email"
-        appearance="comfortable"
+        autoCapitalize="none"
+        spellCheck={false}
+        enterKeyHint="next"
         ltr
         value={email}
-        onChange={(ev) => setEmail(ev.target.value)}
+        onChange={(ev) => {
+          setEmail(ev.target.value);
+          clearError("email");
+        }}
         error={fieldErrors.email}
         disabled={busy}
       />
-      <PasswordField
-        id="password"
-        name="password"
-        label={he.password}
-        autoComplete="new-password"
-        appearance="comfortable"
-        value={password}
-        onChange={(ev) => setPassword(ev.target.value)}
-        error={fieldErrors.password}
-        disabled={busy}
-      />
-      <PasswordStrength password={password} />
+      <div className="flex flex-col gap-3">
+        <PasswordField
+          id="password"
+          name="password"
+          label={he.password}
+          autoComplete="new-password"
+          enterKeyHint="next"
+          value={password}
+          onChange={(ev) => {
+            setPassword(ev.target.value);
+            clearError("password");
+          }}
+          error={fieldErrors.password}
+          disabled={busy}
+        />
+        <PasswordStrength password={password} />
+      </div>
       <PasswordField
         id="confirm"
         name="confirm"
         label={he.passwordConfirm}
         autoComplete="new-password"
-        appearance="comfortable"
+        enterKeyHint="go"
         value={confirm}
-        onChange={(ev) => setConfirm(ev.target.value)}
+        onChange={(ev) => {
+          setConfirm(ev.target.value);
+          clearError("confirm");
+        }}
         error={fieldErrors.confirm}
         disabled={busy}
       />
       {error ? <AuthAlert>{error}</AuthAlert> : null}
-      <Button
-        type="submit"
-        variant="pill"
-        loading={busy}
-        loadingLabel={he.creatingAccount}
-        disabled={busy}
-        className="auth-cta mt-2 w-full"
-      >
+      <Button type="submit" size="lg" loading={busy} loadingLabel={he.creatingAccount} className="w-full">
         {he.registerPrimary}
       </Button>
     </AuthForm>

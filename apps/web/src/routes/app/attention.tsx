@@ -1,11 +1,12 @@
 import type { DashboardItem } from "@site-secure/api-client";
-import { Button, ErrorState } from "@site-secure/ui";
+import { Button, Card, ErrorState } from "@site-secure/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link, createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { AttentionList } from "../../components/dashboard/AttentionList";
 import { DashboardCreateProjectDialog } from "../../components/dashboard/DashboardCreateProjectDialog";
 import { DashboardSkeleton } from "../../components/dashboard/DashboardSkeleton";
+import { dashLinkClass } from "../../components/dashboard/dash-ui";
 import { he } from "../../i18n/he";
 import { activeMembership } from "../../lib/active-membership";
 import { attentionEntityCount, filterLeadAttention, leadsToAttentionGroups } from "../../lib/attention-queue";
@@ -61,32 +62,34 @@ export function AttentionPage() {
   const count = attentionEntityCount(groups);
 
   return (
-    <div className="ops-dashboard ops-command-center ops-dashboard-adaptive ops-dashboard-dash12 ops-dashboard-final flex flex-col gap-4" data-testid="attention-page">
-      <div className="ops-attention-head">
-        <h1 className="ops-section-title is-hero">{he.attentionPageTitle(count)}</h1>
-        <Link to="/app/dashboard" className="ops-section-link">
+    <div className="mx-auto flex w-full max-w-[90rem] flex-col gap-4" data-testid="attention-page">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <h1 className="text-h1 text-fg">{he.attentionPageTitle(count)}</h1>
+        <Link to="/app/dashboard" className={dashLinkClass}>
           {he.attentionPageBack}
         </Link>
       </div>
       {count === 0 ? (
-        <section className="ops-attention-calm" data-testid="attention-page-empty">
-          <p className="ops-attention-calm-body" role="status">
+        <Card className="p-4 sm:p-5" data-testid="attention-page-empty">
+          <p className="text-body text-fg-muted" role="status">
             {he.commandQuietBody}
           </p>
-        </section>
+        </Card>
       ) : (
-        <section className="ops-attention-card is-hero is-active" aria-label={he.attentionPageTitle(count)}>
-          <AttentionList
-            groups={groups}
-            framed={false}
-            canCreateProject={canCreateProject}
-            limit={Number.MAX_SAFE_INTEGER}
-            onCreateProject={canCreateProject ? (item) => setProjectItem(item) : undefined}
-          />
+        <section aria-label={he.attentionPageTitle(count)}>
+          <Card className="p-4 sm:p-5">
+            <AttentionList
+              groups={groups}
+              framed={false}
+              canCreateProject={canCreateProject}
+              limit={Number.MAX_SAFE_INTEGER}
+              onCreateProject={canCreateProject ? (item) => setProjectItem(item) : undefined}
+            />
+          </Card>
         </section>
       )}
       {leads.isError ? (
-        <p className="text-sm text-fg-muted" role="status">
+        <p className="text-body-sm text-fg-muted" role="status">
           {he.attentionPageLeadsError}
         </p>
       ) : null}

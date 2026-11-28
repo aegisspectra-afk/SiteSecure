@@ -13,16 +13,19 @@ vi.mock("@tanstack/react-router", () => ({
     children,
     className,
     params,
+    ...rest
   }: {
     to: string;
     children: ReactNode;
     className?: string;
     params?: Record<string, string>;
+    [key: string]: unknown;
   }) => (
     <a
       href={params ? `${to}?${new URLSearchParams(params).toString()}` : to}
       className={className}
       data-params={params ? JSON.stringify(params) : undefined}
+      {...Object.fromEntries(Object.entries(rest).filter(([key]) => key.startsWith("data-")))}
     >
       {children}
     </a>
@@ -103,9 +106,9 @@ describe("DASH-3 Requires Attention queue", () => {
     expect(screen.getByText(/אתר הרצל/)).toBeInTheDocument();
     expect(screen.getByText("Q-00042")).toBeInTheDocument();
     expect(screen.getByText(he.commandOpenQuote)).toBeInTheDocument();
-    expect(document.querySelector(".ops-attention-row.is-queue.is-interactive")).toBeTruthy();
-    expect(document.querySelector(".ops-attention-row.is-tone-warning, .ops-attention-row.is-tone-info, .ops-attention-row.is-tone-neutral")).toBeTruthy();
-    expect(document.querySelector(".ss-activity-row-leading")).toBeTruthy();
+    const row = screen.getByTestId("attention-row");
+    expect(row.tagName).toBe("A");
+    expect(["warning", "info", "neutral"]).toContain(row.getAttribute("data-tone"));
   });
 
   it("maps expiring quotes to critical tone presentation", () => {
@@ -114,7 +117,7 @@ describe("DASH-3 Requires Attention queue", () => {
     expect(visual.tone).toBe("critical");
     expect(visual.color).toBe("red");
     render(<AttentionList groups={expiringGroup} framed={false} />);
-    expect(document.querySelector(".ops-attention-row.is-tone-critical")).toBeTruthy();
+    expect(screen.getByTestId("attention-row")).toHaveAttribute("data-tone", "danger");
   });
 
   it("links jobs to the canonical job route", () => {
@@ -152,8 +155,8 @@ describe("DASH-3 Requires Attention queue", () => {
       />,
     );
     expect(screen.getAllByText("פריט ללא ניווט").length).toBeGreaterThan(0);
-    expect(document.querySelector(".ops-attention-row.is-static")).toBeTruthy();
-    expect(document.querySelector(".ops-attention-cta")).toBeNull();
+    expect(screen.getByTestId("attention-row").tagName).toBe("LI");
+    expect(screen.queryByTestId("attention-cta")).toBeNull();
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
     expect(screen.queryByText("→")).not.toBeInTheDocument();
   });
@@ -162,7 +165,7 @@ describe("DASH-3 Requires Attention queue", () => {
     render(<CommandStatus attention={[]} />);
     expect(screen.getByRole("heading", { name: he.dashCommandQueue })).toBeInTheDocument();
     expect(screen.getByText(he.commandAllClear)).toBeInTheDocument();
-    expect(document.querySelector(".ops-attention-calm.is-queue-clear")).toBeTruthy();
+    expect(screen.getByTestId("dash-attention")).toHaveAttribute("data-state", "calm");
     expect(screen.queryByRole("list")).not.toBeInTheDocument();
   });
 
@@ -201,9 +204,8 @@ describe("DASH-3 Requires Attention queue", () => {
   });
 
   it("keeps RTL direction on queue chrome", () => {
-    const { container } = render(<AttentionList groups={quoteGroup} framed={false} />);
-    const row = container.querySelector(".ops-attention-row");
-    expect(row).toBeTruthy();
-    expect(container.querySelector(".ltr-meta")).toBeTruthy();
+    render(<AttentionList groups={quoteGroup} framed={false} />);
+    const row = screen.getByTestId("attention-row");
+    expect(row.querySelector("[dir='ltr']")?.textContent).toBe("Q-00042");
   });
 });

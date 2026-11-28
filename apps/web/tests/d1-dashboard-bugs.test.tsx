@@ -80,9 +80,9 @@ describe("D1 bug: a bare 0 under the approved value", () => {
     );
     for (const el of bareNumbers) {
       // Every count sits in a station next to its Hebrew label.
-      const station = el.closest(".ops-quote-pipeline-station");
+      const station = el.closest("[data-testid^='quote-pipeline-']");
       expect(station, `"${el.textContent}" has no label`).not.toBeNull();
-      expect(station?.querySelector(".ops-quote-pipeline-label")?.textContent).toBeTruthy();
+      expect(station?.querySelector("[data-testid='pipeline-station-label']")?.textContent).toBeTruthy();
     }
   });
 

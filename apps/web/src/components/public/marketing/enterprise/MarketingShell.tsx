@@ -2,7 +2,10 @@ import { Menu, X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Link, useRouterState } from "@tanstack/react-router";
+import { accountAvatarUrl } from "../../../../lib/account-avatar";
 import { ensureGaBootstrap, trackMarketingEvent } from "../../../../lib/marketing-analytics";
+import { useOptionalSession } from "../../../../lib/session";
+import { useAccountAvatar } from "../../../../lib/use-account-avatar";
 import { useLandingReveal } from "../useLandingReveal";
 import { BrandBdi } from "./BrandBdi";
 import { SupportPanel } from "./SupportPanel";
@@ -21,6 +24,26 @@ const footerCompanyLinks = FOOTER_COMPANY_LINKS.filter(
     l.href !== MARKETING_ROUTES.knowledge || KNOWLEDGE_ARTICLES.length >= MIN_KNOWLEDGE_ARTICLES,
 );
 
+type AccountEntry = { to: "/app" | "/onboarding"; label: string };
+
+/** Signed-in visitors get a way back into the app instead of "כניסה" / "התחילו בחינם". */
+function useAccountEntry(): AccountEntry | null {
+  const ctx = useOptionalSession();
+  if (!ctx?.user || !ctx.session) return null;
+  return ctx.session.has_workspace
+    ? { to: "/app", label: "חזרה לדשבורד" }
+    : { to: "/onboarding", label: "המשך הקמה" };
+}
+
+function NavAvatar() {
+  const avatarId = useAccountAvatar();
+  return (
+    <span className="mkt-nav-avatar" aria-hidden>
+      <img src={accountAvatarUrl(avatarId)} alt="" width={32} height={32} decoding="async" />
+    </span>
+  );
+}
+
 export function MarketingShell({
   children,
   darkNav = true,
@@ -31,6 +54,7 @@ export function MarketingShell({
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const account = useAccountEntry();
   const menuDialogId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const menuBtnRef = useRef<HTMLButtonElement>(null);
@@ -106,23 +130,37 @@ export function MarketingShell({
                 {item.label}
               </Link>
             ))}
-            <Link
-              to={MARKETING_ROUTES.login}
-              className="mkt-nav-link"
-              aria-current={isCurrent(MARKETING_ROUTES.login) ? "page" : undefined}
-            >
-              כניסה
-            </Link>
+            {account ? null : (
+              <Link
+                to={MARKETING_ROUTES.login}
+                className="mkt-nav-link"
+                aria-current={isCurrent(MARKETING_ROUTES.login) ? "page" : undefined}
+              >
+                כניסה
+              </Link>
+            )}
           </nav>
           <div className="mkt-nav-actions">
-            <Link
-              to={MARKETING_ROUTES.register}
-              className="mkt-btn mkt-btn-primary"
-              onClick={() => trackMarketingEvent("cta_click", { cta: "nav_get_started" })}
-            >
-              התחילו בחינם
-            </Link>
+            {account ? (
+              <Link to={account.to} className="mkt-btn mkt-btn-primary mkt-nav-account">
+                <NavAvatar />
+                {account.label}
+              </Link>
+            ) : (
+              <Link
+                to={MARKETING_ROUTES.register}
+                className="mkt-btn mkt-btn-primary"
+                onClick={() => trackMarketingEvent("cta_click", { cta: "nav_get_started" })}
+              >
+                התחילו בחינם
+              </Link>
+            )}
           </div>
+          {account ? (
+            <Link to={account.to} className="mkt-nav-avatar-link" aria-label={account.label}>
+              <NavAvatar />
+            </Link>
+          ) : null}
           <button
             type="button"
             ref={menuBtnRef}
@@ -172,26 +210,39 @@ export function MarketingShell({
                     {item.label}
                   </Link>
                 ))}
-                <Link
-                  to={MARKETING_ROUTES.login}
-                  className="mkt-fullscreen-link"
-                  aria-current={isCurrent(MARKETING_ROUTES.login) ? "page" : undefined}
-                  onClick={() => setOpen(false)}
-                >
-                  כניסה
-                </Link>
+                {account ? null : (
+                  <Link
+                    to={MARKETING_ROUTES.login}
+                    className="mkt-fullscreen-link"
+                    aria-current={isCurrent(MARKETING_ROUTES.login) ? "page" : undefined}
+                    onClick={() => setOpen(false)}
+                  >
+                    כניסה
+                  </Link>
+                )}
               </nav>
               <div className="mkt-fullscreen-cta">
-                <Link
-                  to={MARKETING_ROUTES.register}
-                  className="mkt-btn mkt-btn-primary"
-                  onClick={() => {
-                    setOpen(false);
-                    trackMarketingEvent("cta_click", { cta: "nav_mobile_get_started" });
-                  }}
-                >
-                  התחילו בחינם
-                </Link>
+                {account ? (
+                  <Link
+                    to={account.to}
+                    className="mkt-btn mkt-btn-primary mkt-nav-account"
+                    onClick={() => setOpen(false)}
+                  >
+                    <NavAvatar />
+                    {account.label}
+                  </Link>
+                ) : (
+                  <Link
+                    to={MARKETING_ROUTES.register}
+                    className="mkt-btn mkt-btn-primary"
+                    onClick={() => {
+                      setOpen(false);
+                      trackMarketingEvent("cta_click", { cta: "nav_mobile_get_started" });
+                    }}
+                  >
+                    התחילו בחינם
+                  </Link>
+                )}
               </div>
             </div>,
             rootRef.current,
@@ -219,10 +270,10 @@ function MarketingFooter() {
           <p className="mt-3 text-sm leading-7">
             <BrandBdi name="Aegis Spectra" />
           </p>
-          <p className="mt-2 text-sm leading-7">מהסיור באתר ועד תעודת המסירה — בעברית.</p>
+          <p className="mt-2 text-sm leading-7">ניהול חברות התקנה ומערכות אבטחה.</p>
         </div>
         <div className="flex flex-col gap-2 text-sm">
-          <p className="font-semibold text-[var(--mkt-on-dark)]">פלטפורמה</p>
+          <p className="font-semibold text-[var(--mkt-on-dark)]">המערכת</p>
           {FOOTER_PLATFORM_LINKS.map((l) => (
             <Link key={l.href} to={l.href}>
               {l.label}

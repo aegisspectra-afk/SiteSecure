@@ -2,14 +2,34 @@ import { useId, useState } from "react";
 import { trackMarketingEvent } from "../../../../lib/marketing-analytics";
 import { statusLabel } from "./marketing-content";
 import {
-  DEMO_BADGE,
   DEMO_TABLE,
   EXPLORER_MODULES,
   type ExplorerModule,
   type ExplorerModuleKey,
 } from "./demo-data";
 
+const MODULE_SCREENSHOTS: Record<
+  ExplorerModuleKey,
+  { src: string; alt: string; isPhone?: boolean }
+> = {
+  crm: { src: "/landing-v2/02b-quote-preview-desktop.webp", alt: "מעקב פניות והצעות ללקוח" },
+  customers: { src: "/landing-v2/03-site-file-desktop.webp", alt: "כרטיס לקוח ותיק אתר במערכת" },
+  projects: { src: "/landing-v2/07-project-desktop.jpg", alt: "ניהול פרויקט והתקנה" },
+  installations: { src: "/landing-v2/06-fieldjob-mobile.webp", alt: "עבודת טכנאי וצ׳קליסט בנייד", isPhone: true },
+  service: { src: "/landing-v2/03-site-file-desktop.webp", alt: "היסטוריית אתר וקריאות שירות" },
+  quotations: { src: "/landing-v2/01-quote-builder-desktop.webp", alt: "בונה הצעות מחיר ומחשבון CCTV" },
+  technicians: { src: "/landing-v2/05-today-mobile.jpg", alt: "רשימת היום לטכנאי בנייד", isPhone: true },
+};
+
 function ModulePreview({ mod }: { mod: ExplorerModule }) {
+  const shot = MODULE_SCREENSHOTS[mod.key];
+  if (shot) {
+    return (
+      <figure className={`mkt-shot-frame${shot.isPhone ? " is-phone" : ""} m-0 mt-2`}>
+        <img src={shot.src} alt={shot.alt} loading="lazy" />
+      </figure>
+    );
+  }
   if (mod.previewKind === "board") {
     return (
       <div className="mkt-xp-board" aria-hidden>
@@ -26,7 +46,7 @@ function ModulePreview({ mod }: { mod: ExplorerModule }) {
   if (mod.previewKind === "table") {
     return (
       <table className="mkt-xp-table">
-        <caption className="sr-only">טבלת דוגמה</caption>
+        <caption className="sr-only">נתוני המחשה</caption>
         <thead>
           <tr>
             <th>מס׳</th>
@@ -73,7 +93,7 @@ export function PlatformExplorer({ liveOnly = false }: { liveOnly?: boolean }) {
 
   return (
     <div className="mkt-xp">
-      <div className="mkt-xp-tabs" role="tablist" aria-label="מודולי פלטפורמה">
+      <div className="mkt-xp-tabs" role="tablist" aria-label="מודולי המערכת">
         {modules.map((m) => (
           <button
             key={m.key}
@@ -119,7 +139,7 @@ export function PlatformExplorer({ liveOnly = false }: { liveOnly?: boolean }) {
           </a>
         </div>
         <div className="mkt-xp-stage">
-          <p className="mkt-demo-badge mkt-xp-stage-badge">{DEMO_BADGE}</p>
+          <p className="mkt-demo-badge mkt-xp-stage-badge">תצוגה מהמערכת</p>
           <ModulePreview mod={mod} />
         </div>
       </div>

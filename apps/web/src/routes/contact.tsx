@@ -29,9 +29,7 @@ function ContactPage() {
         <div className="mkt-container grid gap-10 lg:grid-cols-2">
           <div>
             <h1 className="mkt-h1">צור קשר</h1>
-            <p className="mkt-lede">
-              בחרו סוג פנייה ומלאו פרטים. הודעת הצלחה מוצגת רק אחרי שהשרת מאשר שמירה. אין הצגת הצלחה מזויפת.
-            </p>
+            <p className="mkt-lede">בחרו סוג פנייה ומלאו פרטים. נחזור אליכם בהקדם.</p>
             <ul className="mt-6 list-none space-y-2 p-0 text-sm text-[var(--mkt-on-dark-muted)]">
               <li>• פנייה כללית</li>
               <li>• תמיכה טכנית</li>

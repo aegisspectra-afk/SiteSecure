@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { DashboardQuickActions } from "../src/components/dashboard/DashboardQuickActions";
@@ -77,9 +77,13 @@ describe("DashboardQuickActions (DASH-6)", () => {
   it("keeps Create Quote as the only primary CTA and demotes tools", () => {
     render(<DashboardQuickActions roleKey="owner" features={ownerFeatures} showCreate />);
     const nav = screen.getByTestId("dash-quick-actions");
-    expect(nav.className).toContain("is-dash6");
-    expect(screen.getByRole("button", { name: he.newQuoteAction })).toHaveClass("ops-qa-primary", "is-quote-cta");
-    expect(document.querySelectorAll(".ops-qa-primary.is-quote-cta").length).toBe(1);
+    const primary = within(nav).getByRole("button", { name: he.newQuoteAction });
+    expect(primary).toHaveClass("bg-action");
+    expect(within(nav).getAllByRole("button", { name: he.newQuoteAction })).toHaveLength(1);
+    // Tools are quiet secondary links, never the filled primary style.
+    for (const tool of within(screen.getByTestId("dash-quick-tools")).getAllByRole("link")) {
+      expect(tool).not.toHaveClass("bg-action");
+    }
     expect(screen.queryByRole("link", { name: he.newQuoteAction })).not.toBeInTheDocument();
     expect(screen.getByTestId("dash-qa-customer")).toHaveAttribute("href", "/app/customers");
     expect(screen.getByTestId("dash-qa-site")).toHaveAttribute("href", "/app/sites");
@@ -123,8 +127,10 @@ describe("hero CTA hierarchy", () => {
         showCreate
       />,
     );
-    expect(document.querySelector(".ops-qa.is-dash6")).toBeTruthy();
-    expect(document.querySelector(".ops-qa-primary.is-quote-cta")).toBeTruthy();
-    expect(document.querySelector(".ops-qa-tools")).toBeTruthy();
+    const nav = screen.getByTestId("dash-quick-actions");
+    const primary = within(nav).getByRole("button", { name: he.newQuoteAction });
+    const tools = screen.getByTestId("dash-quick-tools");
+    // Primary precedes the secondary tools in reading order.
+    expect(primary.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

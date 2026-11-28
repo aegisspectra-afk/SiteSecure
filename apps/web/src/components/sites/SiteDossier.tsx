@@ -18,10 +18,11 @@ import { he } from "../../i18n/he";
 import { can } from "../../lib/can";
 import { installationStatusLabel } from "../../lib/customer-profile";
 import { formatMoney, quoteStatusLabel, quoteStatusTone } from "../../lib/quotes";
-import { planQuotaMessage } from "../../lib/plan-quota";
+import { planQuotaNotice, type PlanQuotaNotice } from "../../lib/plan-quota";
 import { quoteCreateSearch } from "../../lib/workflow-context";
 import { useSession } from "../../lib/session";
 import { useIdempotencyKey, useSingleFlight } from "../../lib/idempotency-key";
+import { PlanQuotaAlert } from "../billing/PlanQuotaAlert";
 
 type SiteTab = "overview" | "systems" | "equipment" | "service" | "quotes" | "documents" | "history" | "field";
 
@@ -169,6 +170,7 @@ export function SiteDossier({ siteId }: { siteId: string }) {
   const [notes, setNotes] = useState("");
   const [hydrated, setHydrated] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quotaNotice, setQuotaNotice] = useState<PlanQuotaNotice | null>(null);
   const [systemName, setSystemName] = useState("");
   const [systemType, setSystemType] = useState("cctv");
   const [equipName, setEquipName] = useState("");
@@ -287,6 +289,7 @@ export function SiteDossier({ siteId }: { siteId: string }) {
     onSuccess: () => {
       setUploadPhase("success");
       setError(null);
+      setQuotaNotice(null);
       void queryClient.invalidateQueries({ queryKey: ["site-docs", workspaceId, siteId] });
       if (fileRef.current) fileRef.current.value = "";
       if (cameraRef.current) cameraRef.current.value = "";
@@ -294,7 +297,9 @@ export function SiteDossier({ siteId }: { siteId: string }) {
     },
     onError: (err) => {
       setUploadPhase("error");
-      setError(planQuotaMessage(err) ?? (err instanceof Error ? err.message : he.sitesError));
+      const notice = planQuotaNotice(err, session?.memberships[0]?.plan_key);
+      setQuotaNotice(notice);
+      setError(notice ? null : (err instanceof Error ? err.message : he.sitesError));
     },
   });
 
@@ -554,7 +559,7 @@ export function SiteDossier({ siteId }: { siteId: string }) {
         </div>
       ) : null}
 
-      {error ? <p className="text-sm text-danger">{error}</p> : null}
+      <PlanQuotaAlert notice={quotaNotice} fallbackError={error} workspaceId={workspaceId} />
 
       <Tabs tabs={tabs} value={tab} onChange={(id) => setTab(id as SiteTab)} />
 

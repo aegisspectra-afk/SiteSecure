@@ -3,14 +3,14 @@ from __future__ import annotations
 import hashlib
 import secrets
 from datetime import datetime, timezone
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Header
 from pydantic import BaseModel, Field
 
 from ..audit import write_audit
-from ..authz.catalog import default_plan_key
+from ..authz.catalog import default_plan_key, load_catalog
 from ..authz.engine import authorize
 from ..authz.limits import evaluate_seat_limit
 from ..authz.usage import fetch_occupancy, occupant_for_email
@@ -32,11 +32,43 @@ BusinessType = Literal[
     "other",
 ]
 
+_ALLOWED_BUSINESS_TYPES = frozenset(
+    {
+        "security_company",
+        "security_installer",
+        "low_voltage",
+        "integrator",
+        "electrician",
+        "other",
+    }
+)
+_ALLOWED_ONBOARDING_STEPS = frozenset(
+    {"business_vat", "payment_terms", "catalog", "first_customer", "first_quote"}
+)
+
+
+def _normalize_intended_plan(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    val = raw.strip().lower()
+    if not val:
+        return None
+    if val == "solo":
+        val = "free"
+    plan_keys = load_catalog().get("_plan_features") or {}
+    if val not in plan_keys:
+        raise ApiError(400, "VALIDATION_ERROR", "תוכנית שנבחרה אינה תקינה")
+    return val
+
 
 class WorkspaceCreate(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     plan_key: str | None = None
     business_type: BusinessType | None = None
+    onboarding: bool = False
+    intended_plan_key: str | None = None
+    intended_extra_seats: int | None = Field(default=None, ge=0, le=500)
+    onboarding_metadata: dict[str, Any] | None = None
 
 
 def _self_serve_rpc_plan_key(svc: ServiceClient, plan_key: str) -> str:
@@ -57,6 +89,9 @@ class WorkspaceOut(BaseModel):
     timezone: str | None = None
     vat_percent: float | None = None
     business_type: str | None = None
+    onboarding_completed: bool = True
+    onboarding_completed_at: str | None = None
+    onboarding_metadata: dict[str, Any] = Field(default_factory=dict)
     is_beta: bool = False
     beta_program: str | None = None
     beta_enrolled_at: str | None = None
@@ -67,6 +102,40 @@ class WorkspacePatch(BaseModel):
     timezone: str | None = None
     vat_percent: float | None = Field(default=None, ge=0, le=100)
     business_type: BusinessType | None = None
+
+
+class WorkspaceOnboardingPatch(BaseModel):
+    step: Literal[
+        "business_vat",
+        "payment_terms",
+        "catalog",
+        "first_customer",
+        "first_quote",
+    ] | None = None
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    timezone: str | None = Field(default=None, min_length=1, max_length=80)
+    vat_percent: float | None = Field(default=None, ge=0, le=100)
+    business_type: BusinessType | None = None
+    specialties: list[str] | None = Field(default=None, max_length=20)
+    team_size: str | int | None = None
+    payment_terms_saved: bool | None = None
+    catalog_imported: bool | None = None
+    catalog_count: int | None = Field(default=None, ge=0)
+    first_customer_id: str | None = Field(default=None, max_length=64)
+    first_quote_id: str | None = Field(default=None, max_length=64)
+    skipped_steps: list[str] | None = Field(default=None, max_length=10)
+    preferences: dict[str, Any] | None = None
+
+
+class WorkspaceOnboardingCompleteIn(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    timezone: str | None = Field(default=None, min_length=1, max_length=80)
+    vat_percent: float | None = Field(default=None, ge=0, le=100)
+    business_type: BusinessType | None = None
+    specialties: list[str] | None = Field(default=None, max_length=20)
+    team_size: str | int | None = None
+    skipped_steps: list[str] | None = Field(default=None, max_length=10)
+    preferences: dict[str, Any] | None = None
 
 
 class InviteCreate(BaseModel):
@@ -145,6 +214,11 @@ def _serialize_workspace_invite(row: dict, *, token: str | None = None) -> dict:
 
 
 def _workspace_out(row: dict) -> WorkspaceOut:
+    raw_completed_at = row.get("onboarding_completed_at")
+    onboarding_completed = (
+        True if "onboarding_completed_at" not in row else raw_completed_at is not None
+    )
+    raw_meta = row.get("onboarding_metadata")
     return WorkspaceOut(
         id=row["id"],
         name=row["name"],
@@ -152,10 +226,41 @@ def _workspace_out(row: dict) -> WorkspaceOut:
         timezone=row.get("timezone"),
         vat_percent=float(row["vat_percent"]) if row.get("vat_percent") is not None else None,
         business_type=row.get("business_type"),
+        onboarding_completed=onboarding_completed,
+        onboarding_completed_at=(
+            str(raw_completed_at) if raw_completed_at is not None else None
+        ),
+        onboarding_metadata=dict(raw_meta) if isinstance(raw_meta, dict) else {},
         is_beta=bool(row.get("is_beta")),
         beta_program=row.get("beta_program"),
         beta_enrolled_at=row.get("beta_enrolled_at"),
     )
+
+
+def _find_incomplete_owner_workspace(svc: ServiceClient, user_id: str) -> dict | None:
+    res = svc.get(
+        "workspace_memberships",
+        params={
+            "user_id": f"eq.{user_id}",
+            "role_key": "eq.owner",
+            "status": "eq.active",
+            "select": "workspace_id,workspaces(*)",
+            "order": "created_at.desc",
+        },
+    )
+    if res.status_code != 200:
+        return None
+    for membership in res.json() or []:
+        nested = membership.get("workspaces")
+        if isinstance(nested, list):
+            nested = nested[0] if nested else None
+        if not isinstance(nested, dict):
+            continue
+        if str(nested.get("status") or "") != "active":
+            continue
+        if "onboarding_completed_at" in nested and nested.get("onboarding_completed_at") is None:
+            return nested
+    return None
 
 
 def _raise_decision(decision) -> None:
@@ -174,14 +279,98 @@ def create_workspace(
     body: WorkspaceCreate,
     client: Annotated[UserClient, Depends(user_client)],
     svc: Annotated[ServiceClient, Depends(service_client)],
-    _: Annotated[dict, Depends(current_user)],
+    user: Annotated[dict, Depends(current_user)],
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
 ) -> WorkspaceOut:
-    if is_workforce_only_principal(_):
+    if is_workforce_only_principal(user):
         raise ApiError(
             403,
             "WORKFORCE_USER_CANNOT_CREATE_WORKSPACE",
             MESSAGES["WORKFORCE_USER_CANNOT_CREATE_WORKSPACE"],
         )
+
+    idem_key: str | None = None
+    if idempotency_key is not None and idempotency_key.strip() != "":
+        idem_key = idempotency_key.strip()
+        if len(idem_key) < 8 or len(idem_key) > 100:
+            raise ApiError(400, "VALIDATION_ERROR", "מזהה בקשה (Idempotency-Key) אינו תקין")
+
+    intended_plan_key = _normalize_intended_plan(body.intended_plan_key)
+    onboarding_meta: dict[str, Any] = (
+        dict(body.onboarding_metadata) if isinstance(body.onboarding_metadata, dict) else {}
+    )
+    if intended_plan_key:
+        onboarding_meta["intended_plan_key"] = intended_plan_key
+        if body.intended_extra_seats is not None:
+            onboarding_meta["intended_extra_seats"] = (
+                0 if intended_plan_key in {"free", "enterprise"} else int(body.intended_extra_seats)
+            )
+    elif body.intended_extra_seats is not None:
+        onboarding_meta["intended_extra_seats"] = int(body.intended_extra_seats)
+    if body.business_type:
+        onboarding_meta["business_type"] = body.business_type
+
+    user_id = str(user.get("id") or "")
+    use_v2 = bool(body.onboarding or idem_key or onboarding_meta)
+
+    # Idempotent replay & incomplete-workspace resume before creation.
+    if idem_key and user_id:
+        existing_idem = svc.get(
+            "workspaces",
+            params={
+                "created_by": f"eq.{user_id}",
+                "idempotency_key": f"eq.{idem_key}",
+                "select": "*",
+                "limit": "1",
+            },
+        )
+        if existing_idem.status_code == 200 and existing_idem.json():
+            row = existing_idem.json()[0]
+            svc.patch(
+                "profiles",
+                {"last_workspace_id": row["id"]},
+                params={"id": f"eq.{user_id}"},
+            )
+            return _workspace_out(row)
+
+    if body.onboarding and user_id:
+        incomplete_ws = _find_incomplete_owner_workspace(svc, user_id)
+        if incomplete_ws is not None:
+            ws_id = str(incomplete_ws["id"])
+            merged_meta = {
+                **(
+                    incomplete_ws.get("onboarding_metadata")
+                    if isinstance(incomplete_ws.get("onboarding_metadata"), dict)
+                    else {}
+                ),
+                **onboarding_meta,
+            }
+            patch_payload: dict[str, Any] = {
+                "name": body.name.strip(),
+                "onboarding_metadata": merged_meta,
+            }
+            if body.business_type:
+                patch_payload["business_type"] = body.business_type
+            if idem_key and not incomplete_ws.get("idempotency_key"):
+                patch_payload["idempotency_key"] = idem_key
+            if not incomplete_ws.get("created_by"):
+                patch_payload["created_by"] = user_id
+            patched = svc.patch(
+                "workspaces",
+                patch_payload,
+                params={"id": f"eq.{ws_id}", "select": "*"},
+            )
+            svc.patch(
+                "profiles",
+                {"last_workspace_id": ws_id},
+                params={"id": f"eq.{user_id}"},
+            )
+            row = patched.json()[0] if patched.status_code in {200, 204} and patched.json() else {
+                **incomplete_ws,
+                **patch_payload,
+            }
+            return _workspace_out(row)
+
     plan_key = default_plan_key()
     # RPC inserts subscriptions.status='active' as process-granted access, not a paid invoice.
     # Do not expose this as billed. Payment providers are Phase 7 (deferred).
@@ -192,12 +381,42 @@ def create_workspace(
     assert_solo_default_off_ready(svc, plan_key)
 
     rpc_plan_key = _self_serve_rpc_plan_key(svc, plan_key)
-    res = client.rpc(
-        "create_workspace",
-        {"p_name": body.name.strip(), "p_plan_key": rpc_plan_key},
-    )
+    if use_v2:
+        res = svc.rpc(
+            "create_workspace_v2",
+            {
+                "p_name": body.name.strip(),
+                "p_plan_key": rpc_plan_key,
+                "p_idempotency_key": idem_key,
+                "p_onboarding": body.onboarding,
+                "p_onboarding_metadata": onboarding_meta,
+                "p_user_id": user_id,
+            },
+        )
+        if res.status_code == 404:
+            res = client.rpc(
+                "create_workspace",
+                {"p_name": body.name.strip(), "p_plan_key": rpc_plan_key},
+            )
+    else:
+        res = client.rpc(
+            "create_workspace",
+            {"p_name": body.name.strip(), "p_plan_key": rpc_plan_key},
+        )
     if res.status_code != 200:
         detail = res.text or ""
+        if idem_key and user_id and ("23505" in detail or "duplicate key" in detail.lower()):
+            existing_idem = svc.get(
+                "workspaces",
+                params={
+                    "created_by": f"eq.{user_id}",
+                    "idempotency_key": f"eq.{idem_key}",
+                    "select": "*",
+                    "limit": "1",
+                },
+            )
+            if existing_idem.status_code == 200 and existing_idem.json():
+                return _workspace_out(existing_idem.json()[0])
         if "PRODUCT_DEFAULTS_UNAVAILABLE" in detail:
             # Stable client message only — do not forward SQL DETAIL / PostgREST body.
             raise ApiError(
@@ -207,17 +426,20 @@ def create_workspace(
             )
         if "INVALID_NAME" in detail:
             raise ApiError(400, "INVALID_NAME", MESSAGES["INVALID_NAME"])
+        if "INVALID_IDEMPOTENCY_KEY" in detail:
+            raise ApiError(400, "VALIDATION_ERROR", "מזהה בקשה (Idempotency-Key) אינו תקין")
         raise ApiError(400, "BUSINESS_RULE", "לא ניתן ליצור סביבת עבודה")
     workspace_id = res.json()
-    ws = client.get("workspaces", params={"id": f"eq.{workspace_id}", "select": "*"})
+    reader = svc if use_v2 else client
+    ws = reader.get("workspaces", params={"id": f"eq.{workspace_id}", "select": "*"})
     if ws.status_code != 200 or not ws.json():
         raise ApiError(500, "BUSINESS_RULE", "הסביבה נוצרה אך לא ניתן לטעון אותה")
     row = ws.json()[0]
-    if body.business_type:
-        patched = client.patch(
+    if body.business_type and row.get("business_type") != body.business_type:
+        patched = (svc if use_v2 else client).patch(
             "workspaces",
             {"business_type": body.business_type},
-            params={"id": f"eq.{workspace_id}"},
+            params={"id": f"eq.{workspace_id}", "select": "*"},
         )
         if patched.status_code in {200, 204} and patched.json():
             row = patched.json()[0]
@@ -249,6 +471,8 @@ def create_workspace(
             "name": row["name"],
             "role_key": "owner",
             "business_type": row.get("business_type"),
+            "onboarding": bool(body.onboarding),
+            **({"intended_plan_key": intended_plan_key} if intended_plan_key else {}),
         },
     )
     return _workspace_out(row)
@@ -290,6 +514,192 @@ def patch_workspace(
         entity_id=str(workspace_id),
         metadata={"result": "success", "fields": sorted(patch.keys())},
     )
+    return _workspace_out(row)
+
+
+@router.patch("/workspaces/{workspace_id}/onboarding", response_model=WorkspaceOut)
+def patch_workspace_onboarding(
+    workspace_id: UUID,
+    body: WorkspaceOnboardingPatch,
+    client: Annotated[UserClient, Depends(user_client)],
+    svc: Annotated[ServiceClient, Depends(service_client)],
+    user: Annotated[dict, Depends(current_user)],
+) -> WorkspaceOut:
+    ctx = load_authz_context(client, user["id"], str(workspace_id))
+    _raise_decision(authorize(ctx=ctx, action="workspace.edit"))
+
+    ws = svc.get("workspaces", params={"id": f"eq.{workspace_id}", "select": "*"})
+    if ws.status_code != 200 or not ws.json():
+        raise ApiError(404, "NOT_FOUND", "לא נמצא")
+    existing = ws.json()[0]
+    existing_meta = (
+        dict(existing.get("onboarding_metadata"))
+        if isinstance(existing.get("onboarding_metadata"), dict)
+        else {}
+    )
+
+    ws_patch: dict[str, Any] = {}
+    if body.name is not None:
+        ws_patch["name"] = body.name.strip()
+    if body.timezone is not None:
+        ws_patch["timezone"] = body.timezone.strip()
+    if body.vat_percent is not None:
+        ws_patch["vat_percent"] = body.vat_percent
+    if body.business_type is not None:
+        ws_patch["business_type"] = body.business_type
+
+    meta_updates: dict[str, Any] = {}
+    if body.step is not None:
+        meta_updates["step"] = body.step
+    if body.specialties is not None:
+        meta_updates["specialties"] = [
+            str(s).strip()[:80] for s in body.specialties if str(s).strip()
+        ][:20]
+    if body.team_size is not None:
+        meta_updates["team_size"] = body.team_size
+    if body.payment_terms_saved is not None:
+        meta_updates["payment_terms_saved"] = body.payment_terms_saved
+    if body.catalog_imported is not None:
+        meta_updates["catalog_imported"] = body.catalog_imported
+    if body.catalog_count is not None:
+        meta_updates["catalog_count"] = body.catalog_count
+    if body.first_customer_id is not None:
+        meta_updates["first_customer_id"] = body.first_customer_id
+    if body.first_quote_id is not None:
+        meta_updates["first_quote_id"] = body.first_quote_id
+    if body.skipped_steps is not None:
+        invalid_steps = [s for s in body.skipped_steps if s not in _ALLOWED_ONBOARDING_STEPS]
+        if invalid_steps:
+            raise ApiError(400, "VALIDATION_ERROR", "שלב דילוג אינו תקין")
+        meta_updates["skipped_steps"] = list(dict.fromkeys(body.skipped_steps))
+    if body.preferences is not None:
+        meta_updates["preferences"] = {
+            **(existing_meta.get("preferences") if isinstance(existing_meta.get("preferences"), dict) else {}),
+            **body.preferences,
+        }
+
+    merged_meta = {
+        **existing_meta,
+        **meta_updates,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    ws_patch["onboarding_metadata"] = merged_meta
+
+    patched = svc.patch(
+        "workspaces",
+        ws_patch,
+        params={"id": f"eq.{workspace_id}", "select": "*"},
+    )
+    if patched.status_code not in {200, 204} or not patched.json():
+        raise ApiError(400, "BUSINESS_RULE", "לא ניתן לשמור את התקדמות ההקמה")
+    return _workspace_out(patched.json()[0])
+
+
+@router.post("/workspaces/{workspace_id}/onboarding/complete", response_model=WorkspaceOut)
+def complete_workspace_onboarding(
+    workspace_id: UUID,
+    client: Annotated[UserClient, Depends(user_client)],
+    svc: Annotated[ServiceClient, Depends(service_client)],
+    user: Annotated[dict, Depends(current_user)],
+    body: WorkspaceOnboardingCompleteIn | None = None,
+) -> WorkspaceOut:
+    ctx = load_authz_context(client, user["id"], str(workspace_id))
+    _raise_decision(authorize(ctx=ctx, action="workspace.edit"))
+    if ctx.role_key not in {"owner", "administrator"}:
+        raise ApiError(403, "PERMISSION_DENIED", MESSAGES["PERMISSION_DENIED"])
+
+    ws = svc.get("workspaces", params={"id": f"eq.{workspace_id}", "select": "*"})
+    if ws.status_code != 200 or not ws.json():
+        raise ApiError(404, "NOT_FOUND", "לא נמצא")
+    existing = ws.json()[0]
+
+    candidate_name = (body.name if body and body.name is not None else existing.get("name") or "").strip()
+    if len(candidate_name) < 2:
+        raise ApiError(400, "VALIDATION_ERROR", "נדרש שם עסק תקין להשלמת ההקמה")
+
+    candidate_business_type = (
+        body.business_type if body and body.business_type is not None else existing.get("business_type")
+    )
+    if not candidate_business_type or str(candidate_business_type) not in _ALLOWED_BUSINESS_TYPES:
+        raise ApiError(400, "VALIDATION_ERROR", "יש לבחור סוג פעילות לפני השלמת ההקמה")
+
+    raw_vat = body.vat_percent if body and body.vat_percent is not None else existing.get("vat_percent")
+    if raw_vat is None:
+        raise ApiError(400, "VALIDATION_ERROR", "יש להגדיר שיעור מע״מ לפני השלמת ההקמה")
+    vat_val = float(raw_vat)
+    if vat_val < 0 or vat_val > 100:
+        raise ApiError(400, "VALIDATION_ERROR", "אחוז מע״מ חייב להיות בין 0 ל-100")
+
+    candidate_tz = (body.timezone if body and body.timezone is not None else existing.get("timezone") or "").strip()
+    if not candidate_tz:
+        raise ApiError(400, "VALIDATION_ERROR", "אזור זמן נדרש להשלמת ההקמה")
+
+    existing_meta = (
+        dict(existing.get("onboarding_metadata"))
+        if isinstance(existing.get("onboarding_metadata"), dict)
+        else {}
+    )
+    completed_at = existing.get("onboarding_completed_at") or datetime.now(timezone.utc).isoformat()
+    meta_updates: dict[str, Any] = {
+        "completed_by": user["id"],
+        "completed_at": completed_at,
+    }
+    if body:
+        if body.specialties is not None:
+            meta_updates["specialties"] = [
+                str(s).strip()[:80] for s in body.specialties if str(s).strip()
+            ][:20]
+        if body.team_size is not None:
+            meta_updates["team_size"] = body.team_size
+        if body.skipped_steps is not None:
+            invalid_steps = [s for s in body.skipped_steps if s not in _ALLOWED_ONBOARDING_STEPS]
+            if invalid_steps:
+                raise ApiError(400, "VALIDATION_ERROR", "שלב דילוג אינו תקין")
+            meta_updates["skipped_steps"] = list(dict.fromkeys(body.skipped_steps))
+        if body.preferences is not None:
+            meta_updates["preferences"] = {
+                **(existing_meta.get("preferences") if isinstance(existing_meta.get("preferences"), dict) else {}),
+                **body.preferences,
+            }
+
+    update_payload: dict[str, Any] = {
+        "name": candidate_name,
+        "business_type": str(candidate_business_type),
+        "vat_percent": vat_val,
+        "timezone": candidate_tz,
+        "onboarding_completed_at": completed_at,
+        "onboarding_metadata": {**existing_meta, **meta_updates},
+    }
+    patched = svc.patch(
+        "workspaces",
+        update_payload,
+        params={"id": f"eq.{workspace_id}", "select": "*"},
+    )
+    if patched.status_code not in {200, 204} or not patched.json():
+        raise ApiError(400, "BUSINESS_RULE", "לא ניתן להשלים את ההקמה")
+    row = patched.json()[0]
+
+    # Clear profile onboarding draft now that workspace onboarding is completed.
+    client.patch(
+        "profiles",
+        {"onboarding_draft": {}, "last_workspace_id": str(workspace_id)},
+        params={"id": f"eq.{user['id']}"},
+    )
+
+    if not existing.get("onboarding_completed_at"):
+        write_audit(
+            client,
+            str(workspace_id),
+            "workspace.onboarding_complete",
+            entity_type="workspace",
+            entity_id=str(workspace_id),
+            metadata={
+                "result": "success",
+                "business_type": row.get("business_type"),
+                "vat_percent": row.get("vat_percent"),
+                "timezone": row.get("timezone"),
+            },
+        )
     return _workspace_out(row)
 
 

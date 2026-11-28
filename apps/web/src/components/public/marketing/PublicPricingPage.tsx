@@ -6,7 +6,7 @@ import { MarketingShell } from "./enterprise/MarketingShell";
 
 const pricingSeoTitle = "מחירון SITE SECURE";
 const pricingSeoDescription =
-  "תמחור שקוף ל־Free, Pro, Business ו־Enterprise — מחירים לפני מע״מ, בחירת מסלול אינטראקטיבית ומאתר המלצות מהקטלוג.";
+  "מסלולי Free, Pro, Business ו־Enterprise — מחירים לפני מע״מ, מגבלות משתמשים ובחירת מסלול לפי הצורך.";
 const pricingOrigin =
   typeof window !== "undefined" ? window.location.origin : "https://site-secure.com";
 

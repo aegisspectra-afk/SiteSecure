@@ -97,7 +97,7 @@ function MiniHandover() {
   return (
     <div className="landing-mini landing-mini-hand" aria-hidden>
       <p className="landing-mini-hand-brand">המותג שלכם</p>
-      <p className="landing-mini-hand-title">תעודת מסירה</p>
+      <p className="landing-mini-hand-title">מסמך מסירה</p>
       <p className="landing-mini-hand-meta">חתימה · ציוד · תאריך</p>
     </div>
   );

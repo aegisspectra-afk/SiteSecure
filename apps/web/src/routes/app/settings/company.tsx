@@ -2,11 +2,15 @@ import { Button, ErrorState, Input, PageHeader } from "@site-secure/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { BankBranchField } from "../../../components/settings/BankBranchField";
+import { BankNameField } from "../../../components/settings/BankNameField";
+import { ColorPickerField } from "../../../components/settings/ColorPickerField";
 import { PaymentDetailsCard, PaymentDetailsEmpty } from "../../../components/settings/PaymentDetailsCard";
 import { RequireAnyPermission } from "../../../components/settings/RequirePermission";
 import { he } from "../../../i18n/he";
 import { ApiClientError } from "@site-secure/api-client";
 import { downloadAndOpenPdf } from "../../../lib/download-blob";
+import { bankCodeByName } from "../../../lib/israeli-banks";
 import { hasPaymentDetails, type PaymentDetailsFields } from "../../../lib/payment-details";
 import { useSession } from "../../../lib/session";
 
@@ -391,22 +395,20 @@ function CompanyBrandingBody() {
               />
               {logoPath ? <span className="settings-hint ltr-meta">{logoPath}</span> : null}
             </label>
-            <Input
+            <ColorPickerField
               id="co-primary"
               label={he.companyBrandPrimary}
               value={form.brandPrimary}
-              onChange={(ev) => setForm({ ...form, brandPrimary: ev.target.value })}
-              className="ltr-meta"
+              onChange={(brandPrimary) => setForm({ ...form, brandPrimary })}
             />
-            <Input
+            <ColorPickerField
               id="co-accent"
               label={he.companyBrandAccent}
               value={form.brandAccent}
-              onChange={(ev) => setForm({ ...form, brandAccent: ev.target.value })}
-              className="ltr-meta"
+              onChange={(brandAccent) => setForm({ ...form, brandAccent })}
+              clearable
             />
           </div>
-          <div className="company-brand-swatch" style={{ background: form.brandPrimary || "#1c4e80" }} aria-hidden />
         </section>
 
         <section className="settings-section ss-payment-section" aria-labelledby="company-payment-heading">
@@ -436,18 +438,20 @@ function CompanyBrandingBody() {
                 <span>{he.companyShowBank}</span>
               </label>
               <div className="settings-field-grid">
-                <Input
+                <BankNameField
                   id="co-bank"
-                  label={he.companyBankName}
                   value={form.bankName}
-                  onChange={(ev) => setForm({ ...form, bankName: ev.target.value })}
+                  onChange={(bankName) => {
+                    // a branch number belongs to one bank — drop it when the bank itself changes
+                    const bankChanged = bankCodeByName(bankName) !== bankCodeByName(form.bankName);
+                    setForm({ ...form, bankName, bankBranch: bankChanged ? "" : form.bankBranch });
+                  }}
                 />
-                <Input
+                <BankBranchField
                   id="co-branch"
-                  label={he.companyBankBranch}
+                  bankName={form.bankName}
                   value={form.bankBranch}
-                  onChange={(ev) => setForm({ ...form, bankBranch: ev.target.value })}
-                  className="ltr-meta"
+                  onChange={(bankBranch) => setForm({ ...form, bankBranch })}
                 />
                 <Input
                   id="co-account"

@@ -78,10 +78,12 @@ describe("Work navigation — current IA", () => {
     expect(mobileWorkNav("viewer", ["core"]).map((i) => i.to)).not.toContain("/app/projects");
   });
 
-  it("keeps Customers and Tasks reachable without redesigning their destinations", () => {
+  it("keeps Customers reachable in bottom nav and Tasks reachable via More", () => {
     const bottom = bottomNav("owner", solo);
+    const more = mobileMoreNav("owner", solo);
+    expect(bottom.length).toBeLessThanOrEqual(4);
     expect(bottom.some((i) => i.kind === "route" && i.to === "/app/customers")).toBe(true);
-    expect(bottom.some((i) => i.kind === "route" && i.to === "/app/tasks")).toBe(true);
+    expect(more.some((g) => g.items.some((i) => i.to === "/app/tasks"))).toBe(true);
     expect(bottom.some((i) => i.kind === "more")).toBe(true);
     expect(bottom.some((i) => i.kind === "work")).toBe(true);
   });
@@ -109,8 +111,9 @@ describe("Work navigation — current IA", () => {
     expect(he.navWork).toBe("עבודה");
   });
 
-  it("mobile spine stays בית · לקוחות · עבודה · משימות · עוד", () => {
+  it("mobile spine stays <= 4 primary items: בית · לקוחות · עבודה · עוד", () => {
     const labels = bottomNav("technician", solo).map((item) => item.label);
-    expect(labels).toEqual([he.navHome, he.navCustomers, he.navWork, he.navTasks, he.navMore]);
+    expect(labels).toEqual([he.navHome, he.navCustomers, he.navWork, he.navMore]);
+    expect(labels.length).toBeLessThanOrEqual(4);
   });
 });

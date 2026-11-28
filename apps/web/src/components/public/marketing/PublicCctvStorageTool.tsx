@@ -8,7 +8,11 @@ import {
 import { trackMarketingEvent } from "../../../lib/marketing-analytics";
 import { usePublicSeo } from "../../../lib/public-seo";
 import { formatChannelsHe, formatDiskWithUnit, formatTbWithUnit } from "../../../lib/cctv-storage-display";
-import { PUBLIC_CCTV_DRAFT_KEY, savePublicCctvDraft } from "../../../lib/public-cctv-draft";
+import {
+  PUBLIC_CCTV_DRAFT_KEY,
+  peekPublicCctvDraft,
+  savePublicCctvDraft,
+} from "../../../lib/public-cctv-draft";
 import { MarketingShell } from "./enterprise/MarketingShell";
 
 export { PUBLIC_CCTV_DRAFT_KEY };
@@ -31,26 +35,17 @@ export function PublicCctvStorageTool() {
 
   useEffect(() => {
     try {
-      const raw = sessionStorage.getItem(PUBLIC_CCTV_DRAFT_KEY);
-      if (!raw) return;
-      const legacy = JSON.parse(raw) as {
-        camera_count?: number;
-        resolution_mp?: number;
-        retention_days?: number;
-        recording_mode?: PublicQuickStorageInput["recordingMode"];
-        codec?: string;
-        recording_hours_per_day?: number;
-        motion_duty_cycle?: number;
-      };
+      const legacy = peekPublicCctvDraft();
+      if (!legacy) return;
       setInput((prev) => ({
         ...prev,
         cameraCount: legacy.camera_count ?? prev.cameraCount,
         resolutionMp: legacy.resolution_mp ?? prev.resolutionMp,
         retentionDays: legacy.retention_days ?? prev.retentionDays,
-        recordingMode: legacy.recording_mode ?? prev.recordingMode,
+        recordingMode: (legacy.recording_mode as PublicQuickStorageInput["recordingMode"]) ?? prev.recordingMode,
         codec: (legacy.codec as PublicQuickStorageInput["codec"]) ?? prev.codec,
-        recordingHoursPerDay: legacy.recording_hours_per_day,
-        motionDutyCycle: legacy.motion_duty_cycle,
+        recordingHoursPerDay: legacy.recording_hours_per_day ?? undefined,
+        motionDutyCycle: legacy.motion_duty_cycle ?? undefined,
       }));
     } catch {
       /* ignore */
@@ -69,8 +64,8 @@ export function PublicCctvStorageTool() {
       retention_days: input.retentionDays,
       recording_mode: input.recordingMode ?? "continuous",
       codec: input.codec ?? "h265",
-      recording_hours_per_day: input.recordingHoursPerDay,
-      motion_duty_cycle: input.motionDutyCycle,
+      recording_hours_per_day: input.recordingHoursPerDay ?? undefined,
+      motion_duty_cycle: input.motionDutyCycle ?? undefined,
     });
     trackMarketingEvent("calculator_complete", {
       cameras: input.cameraCount,
@@ -83,7 +78,7 @@ export function PublicCctvStorageTool() {
       <div className="mkt-container mx-auto max-w-2xl px-0 py-12">
         <h1 className="mkt-h1 text-[var(--mkt-ink)]">מחשבון אחסון CCTV</h1>
         <p className="mt-2 text-[17px] leading-7 text-[var(--mkt-ink-soft)]">
-          כלי הנדסי חינמי — חישוב חי באותו מנוע כמו באשף ההצעה. בלי מחירים.
+          הערכת נפח הקלטה, דיסק מומלץ וערוצי NVR לפי מספר מצלמות וימי שמירה. בלי מחירים.
         </p>
 
         <div className="mt-8 grid gap-5">
@@ -223,7 +218,7 @@ export function PublicCctvStorageTool() {
             trackMarketingEvent("signup_start", { from: "cctv_calculator" });
           }}
         >
-          הפכו את התוצאה להצעת מחיר באמצעות SITE SECURE
+          יצירת הצעת מחיר
         </Link>
       </div>
     </MarketingShell>

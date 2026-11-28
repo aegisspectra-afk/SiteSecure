@@ -1,7 +1,15 @@
-import { Button } from "@site-secure/ui";
-import { useState, type FormEvent } from "react";
+import { Alert, Button, Card } from "@site-secure/ui";
+import { CircleAlert, CircleCheck } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
 import { he } from "../i18n/he";
 import { AuthAlert, AuthField, AuthForm } from "./auth";
+import { AuthChoice, AuthChoiceGroup } from "./auth/AuthChoice";
+
+const legendClass = "mb-2 text-label text-fg";
+
+function focusById(id: string) {
+  document.getElementById(id)?.focus();
+}
 
 const BUSINESS_TYPES = [
   "security_company",
@@ -14,6 +22,15 @@ const BUSINESS_TYPES = [
 
 export type BusinessType = (typeof BUSINESS_TYPES)[number];
 
+const SPECIALTY_KEYS = [
+  "cctv",
+  "access_control",
+  "alarm",
+  "intercom",
+  "fire_safety",
+  "network",
+] as const;
+
 export function OnboardingForm({
   email,
   profileDone,
@@ -21,9 +38,18 @@ export function OnboardingForm({
   workspaceName,
   isBeta = false,
   ownerConfirmed = false,
+  initialFullName = "",
+  initialWorkspaceName = "",
+  initialBusinessType = "",
+  initialSpecialties = [],
+  initialTeamSize = "",
+  intendedPlanNotice = null,
+  saveLaterFeedback = null,
   onSaveProfile,
   onCreateWorkspace,
   onEnter,
+  onBackToProfile,
+  onSaveLater,
   error,
   loading,
 }: {
@@ -34,24 +60,75 @@ export function OnboardingForm({
   isBeta?: boolean;
   /** True when session membership role is owner after create. */
   ownerConfirmed?: boolean;
+  initialFullName?: string;
+  initialWorkspaceName?: string;
+  initialBusinessType?: BusinessType | "";
+  initialSpecialties?: string[];
+  initialTeamSize?: string;
+  intendedPlanNotice?: string | null;
+  saveLaterFeedback?: string | null;
   onSaveProfile: (fullName: string) => Promise<void>;
-  onCreateWorkspace: (input: { name: string; businessType: BusinessType }) => Promise<void>;
+  onCreateWorkspace: (input: {
+    name: string;
+    businessType: BusinessType;
+    specialties?: string[];
+    teamSize?: string;
+  }) => Promise<void>;
   /** Enter Site Secure home (ops dashboard for owners). */
   onEnter: () => void;
+  onBackToProfile?: () => void;
+  onSaveLater?: (draft: {
+    fullName?: string;
+    name?: string;
+    businessType?: BusinessType | "";
+    specialties?: string[];
+    teamSize?: string;
+  }) => Promise<void> | void;
   error?: string | null;
   loading?: boolean;
 }) {
-  const [name, setName] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [businessType, setBusinessType] = useState<BusinessType | "">("");
+  const [name, setName] = useState(initialWorkspaceName);
+  const [fullName, setFullName] = useState(initialFullName);
+  const [businessType, setBusinessType] = useState<BusinessType | "">(initialBusinessType);
+  const [specialties, setSpecialties] = useState<string[]>(initialSpecialties);
+  const [teamSize, setTeamSize] = useState(initialTeamSize);
   const [nameError, setNameError] = useState<string>();
   const [typeError, setTypeError] = useState<string>();
   const [fullNameError, setFullNameError] = useState<string>();
+
+  useEffect(() => {
+    if (initialFullName && !fullName) setFullName(initialFullName);
+  }, [initialFullName, fullName]);
+
+  useEffect(() => {
+    if (initialWorkspaceName && !name) setName(initialWorkspaceName);
+  }, [initialWorkspaceName, name]);
+
+  useEffect(() => {
+    if (initialBusinessType && !businessType) setBusinessType(initialBusinessType);
+  }, [initialBusinessType, businessType]);
+
+  useEffect(() => {
+    if (initialSpecialties.length > 0 && specialties.length === 0) {
+      setSpecialties(initialSpecialties);
+    }
+  }, [initialSpecialties, specialties.length]);
+
+  useEffect(() => {
+    if (initialTeamSize && !teamSize) setTeamSize(initialTeamSize);
+  }, [initialTeamSize, teamSize]);
+
+  function toggleSpecialty(key: string) {
+    setSpecialties((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+    );
+  }
 
   async function handleProfile(e: FormEvent) {
     e.preventDefault();
     if (fullName.trim().length < 2) {
       setFullNameError(he.nameMin);
+      focusById("fullName");
       return;
     }
     setFullNameError(undefined);
@@ -69,48 +146,70 @@ export function OnboardingForm({
       setTypeError(he.required);
       ok = false;
     } else setTypeError(undefined);
-    if (!ok) return;
+    if (!ok) {
+      if (name.trim().length < 2) focusById("workspaceName");
+      else document.querySelector<HTMLElement>('#onboarding-business-type [role="radio"]')?.focus();
+      return;
+    }
     await onCreateWorkspace({
       name: name.trim(),
       businessType: businessType as BusinessType,
+      specialties: specialties.length > 0 ? specialties : undefined,
+      teamSize: teamSize || undefined,
     });
   }
 
   return (
     <div className="flex flex-col gap-6">
       {email ? (
-        <p className="text-sm text-fg-muted">
+        <p className="text-body-sm text-fg-muted">
           {he.onboardingAccount}{" "}
-          <span className="ltr-meta font-medium text-fg">{email}</span>
+          <bdi className="inline-block max-w-full font-medium text-fg [overflow-wrap:anywhere]">{email}</bdi>
         </p>
+      ) : null}
+
+      {intendedPlanNotice ? (
+        <div data-testid="onboarding-intended-plan">
+          <Alert tone="info">{intendedPlanNotice}</Alert>
+        </div>
+      ) : null}
+
+      {saveLaterFeedback ? (
+        <div data-testid="onboarding-saved-later">
+          <Alert tone="success">{saveLaterFeedback}</Alert>
+        </div>
       ) : null}
 
       {created ? (
         <div className="flex flex-col gap-6">
           {workspaceName ? (
-            <div className="auth-ready-card ops-card px-4 py-4">
-              <p className="text-base font-semibold text-fg">{workspaceName}</p>
-              <p className="public-mono mt-1 text-[10px] tracking-[0.16em] text-fg-muted">{he.brand}</p>
+            <Card className="flex flex-col gap-3 p-5">
+              <div className="flex flex-col gap-1">
+                <p className="text-h3 text-fg">{workspaceName}</p>
+                <p className="ltr-meta text-caption font-medium tracking-[0.12em] text-fg-muted">{he.brand}</p>
+              </div>
               {ownerConfirmed ? (
-                <p className="mt-3 text-sm text-fg-muted">
-                  {he.onboardingOwnerRoleConfirmed} {he.onboardingSoloLead}
+                <p className="flex items-start gap-2 text-body text-fg-muted">
+                  <CircleCheck className="mt-0.5 size-5 shrink-0 text-success" aria-hidden />
+                  <span>
+                    {he.onboardingOwnerRoleConfirmed} {he.onboardingSoloLead}
+                  </span>
                 </p>
               ) : (
-                <p className="mt-3 text-sm text-danger">{he.onboardingOwnerRoleMissing}</p>
-              )}
-              {isBeta ? (
-                <p className="mt-3 text-sm text-fg-muted">
-                  <span className="font-medium text-fg">{he.onboardingBetaTitle}. </span>
-                  {he.onboardingBetaBody}
+                <p className="flex items-start gap-2 text-body text-danger">
+                  <CircleAlert className="mt-0.5 size-5 shrink-0" aria-hidden />
+                  <span>{he.onboardingOwnerRoleMissing}</span>
                 </p>
-              ) : null}
-            </div>
+              )}
+            </Card>
           ) : null}
+          {isBeta && workspaceName ? <Alert tone="info" title={he.onboardingBetaTitle}>{he.onboardingBetaBody}</Alert> : null}
           {error ? <AuthAlert>{error}</AuthAlert> : null}
           <Button
             type="button"
             variant="primary"
-            className="auth-cta h-12 w-full"
+            size="lg"
+            className="w-full"
             disabled={!ownerConfirmed || loading}
             onClick={onEnter}
           >
@@ -127,38 +226,128 @@ export function OnboardingForm({
             error={nameError}
             disabled={loading}
           />
-          <fieldset className="flex flex-col gap-2" disabled={loading}>
-            <legend className="mb-1 text-sm font-medium text-fg">{he.businessType}</legend>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label={he.businessType}>
-              {BUSINESS_TYPES.map((key) => {
-                const selected = businessType === key;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    className={
-                      selected
-                        ? "rounded-[var(--radius-control)] border-2 border-fg bg-bg-subtle px-3 py-2.5 text-start text-sm font-medium text-fg"
-                        : "rounded-[var(--radius-control)] border border-border bg-bg-1 px-3 py-2.5 text-start text-sm text-fg hover:bg-bg-subtle"
-                    }
-                    onClick={() => {
-                      setBusinessType(key);
-                      setTypeError(undefined);
-                    }}
-                  >
-                    {he.businessTypes[key]}
-                  </button>
-                );
-              })}
-            </div>
-            {typeError ? <p className="text-sm text-danger">{typeError}</p> : null}
+          <fieldset className="flex flex-col" disabled={loading}>
+            <legend id="onboarding-business-type-label" className={legendClass}>
+              {he.businessType}
+            </legend>
+            <AuthChoiceGroup
+              id="onboarding-business-type"
+              className="grid grid-cols-1 gap-2 sm:grid-cols-2"
+              aria-labelledby="onboarding-business-type-label"
+              aria-required
+              aria-invalid={typeError ? true : undefined}
+              aria-describedby={typeError ? "onboarding-business-type-error" : undefined}
+            >
+              {BUSINESS_TYPES.map((key) => (
+                <AuthChoice
+                  key={key}
+                  selected={businessType === key}
+                  onClick={() => {
+                    setBusinessType(key);
+                    setTypeError(undefined);
+                  }}
+                >
+                  {he.businessTypes[key]}
+                </AuthChoice>
+              ))}
+            </AuthChoiceGroup>
+            {typeError ? (
+              <p id="onboarding-business-type-error" className="mt-2 flex items-start gap-1.5 text-caption text-danger" role="alert">
+                <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
+                <span>{typeError}</span>
+              </p>
+            ) : null}
           </fieldset>
+
+          {onSaveLater || onBackToProfile ? (
+            <>
+              <fieldset className="flex flex-col" disabled={loading}>
+                <legend className={legendClass}>{he.onboardingSpecialtiesLabel}</legend>
+                <div className="flex flex-wrap gap-2">
+                  {SPECIALTY_KEYS.map((key) => (
+                    <AuthChoice
+                      key={key}
+                      kind="toggle"
+                      inline
+                      selected={specialties.includes(key)}
+                      onClick={() => toggleSpecialty(key)}
+                    >
+                      {he.onboardingSpecialtiesOptions[key]}
+                    </AuthChoice>
+                  ))}
+                </div>
+              </fieldset>
+
+              <fieldset className="flex flex-col" disabled={loading}>
+                <legend className={legendClass}>{he.onboardingTeamSizeLabel}</legend>
+                <div className="grid grid-cols-1 gap-2 min-[400px]:grid-cols-2">
+                  {he.onboardingTeamSizeOptions.map((opt) => {
+                    const active = teamSize === opt.id;
+                    return (
+                      <AuthChoice
+                        key={opt.id}
+                        kind="toggle"
+                        selected={active}
+                        onClick={() => setTeamSize(active ? "" : opt.id)}
+                      >
+                        {opt.label}
+                      </AuthChoice>
+                    );
+                  })}
+                </div>
+                {teamSize === "1" ? (
+                  <p className="mt-2 text-body-sm text-fg-muted">
+                    מצוין — המערכת תפתח עבורכם זרימה מהירה ללקוחות, הצעות מחיר ועבודה עצמאית בשטח.
+                  </p>
+                ) : teamSize && teamSize !== "1" ? (
+                  <p className="mt-2 text-body-sm text-fg-muted">
+                    לאחר פתיחת הסביבה תוכלו לצרף טכנאים ואנשי משרד בהגדרות הצוות.
+                  </p>
+                ) : null}
+              </fieldset>
+            </>
+          ) : null}
+
           {error ? <AuthAlert>{error}</AuthAlert> : null}
-          <Button type="submit" variant="primary" loading={loading} className="auth-cta h-12 w-full">
+          <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
             {he.profileContinue}
           </Button>
+          {onBackToProfile || onSaveLater ? (
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              {onBackToProfile ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="w-full sm:w-auto"
+                  disabled={loading}
+                  data-testid="onboarding-back-profile"
+                  onClick={onBackToProfile}
+                >
+                  {he.onboardingBack}
+                </Button>
+              ) : null}
+              {onSaveLater ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="w-full sm:w-auto"
+                  disabled={loading}
+                  data-testid="onboarding-save-later"
+                  onClick={() =>
+                    void onSaveLater({
+                      fullName: fullName.trim() || undefined,
+                      name: name.trim() || undefined,
+                      businessType,
+                      specialties,
+                      teamSize: teamSize || undefined,
+                    })
+                  }
+                >
+                  {he.onboardingSaveLater}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </AuthForm>
       ) : (
         <AuthForm onSubmit={handleProfile}>
@@ -172,9 +361,25 @@ export function OnboardingForm({
             disabled={loading}
           />
           {error ? <AuthAlert>{error}</AuthAlert> : null}
-          <Button type="submit" variant="primary" loading={loading} className="auth-cta h-12 w-full">
+          <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
             {he.profileContinue}
           </Button>
+          {onSaveLater ? (
+            <Button
+              type="button"
+              variant="ghost"
+              className="w-full"
+              disabled={loading}
+              data-testid="onboarding-save-later"
+              onClick={() =>
+                void onSaveLater({
+                  fullName: fullName.trim() || undefined,
+                })
+              }
+            >
+              {he.onboardingSaveLater}
+            </Button>
+          ) : null}
         </AuthForm>
       )}
     </div>

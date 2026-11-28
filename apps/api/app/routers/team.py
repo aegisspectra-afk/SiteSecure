@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field
 from ..audit import write_audit
 from ..authz.catalog import load_catalog
 from ..authz.engine import authorize
-from ..authz.limits import evaluate_seat_limit, raise_plan_limit, seat_limit_key
+from ..authz.limits import evaluate_seat_limit, plan_limit_value, raise_plan_limit, seat_limit_key
 from ..authz.usage import (
     fetch_customers_count,
     fetch_customers_detail_he,
@@ -17,6 +17,7 @@ from ..authz.usage import (
     fetch_quotes_count,
     fetch_quotes_detail_he,
     fetch_storage_used_bytes,
+    quotes_quota_since_iso,
     workspace_meters,
 )
 from ..deps import UserClient, current_user, load_authz_context, user_client
@@ -83,9 +84,15 @@ class UsageMeterOut(BaseModel):
     label_he: str
     current: int
     limit: int
+    included_limit: int | None = None
+    extra_seats: int = 0
     unlimited: bool
+    remaining: int | None = None
     unit: str
     at_limit: bool
+    capability_enabled: bool = True
+    capability_unavailable: bool = False
+    capability_key: str | None = None
     occupants: list[UsageOccupantOut] = Field(default_factory=list)
     detail_he: str | None = None
 
@@ -95,6 +102,10 @@ class WorkspaceUsageOut(BaseModel):
     plan_key: str
     active_members: int
     pending_invites: int
+    extra_seats: int = 0
+    included_members: int | None = None
+    max_members: int | None = None
+    remaining_seats: int | None = None
     meters: list[UsageMeterOut]
 
 
@@ -127,7 +138,11 @@ def _enforce_seat_on_change(
     new_active = patch.get("status", row.get("status") or "active") == "active"
     if not new_active:
         return
-    if old_active and seat_limit_key(old_role) == seat_limit_key(new_role):
+    if (
+        old_active
+        and seat_limit_key(old_role) == seat_limit_key(new_role)
+        and new_role not in {"technician", "founding_technician"}
+    ):
         return
     roles = list(fetch_occupancy(client, workspace_id).roles)
     if old_active and old_role in roles:
@@ -217,12 +232,15 @@ def workspace_usage(
         _raise_decision(view, client=client, workspace_id=str(workspace_id), action="users.view")
     workspace_key = str(workspace_id)
 
+    quotes_since = quotes_quota_since_iso() if plan_limit_value(ctx.plan_key, "quota_quotes") > 0 else None
+    extra_seats = max(0, int(getattr(ctx, "extra_seats", 0) or 0))
+
     from concurrent.futures import ThreadPoolExecutor
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         fut_occ = pool.submit(fetch_occupancy, client, workspace_key)
         fut_bytes = pool.submit(fetch_storage_used_bytes, client, workspace_key)
-        fut_quotes = pool.submit(fetch_quotes_count, client, workspace_key)
+        fut_quotes = pool.submit(fetch_quotes_count, client, workspace_key, since_iso=quotes_since)
         fut_customers = pool.submit(fetch_customers_count, client, workspace_key)
         occupancy = fut_occ.result()
         used_bytes = fut_bytes.result()
@@ -235,23 +253,27 @@ def workspace_usage(
         quotes_detail_he = fut_qd.result()
         customers_detail_he = fut_cd.result()
 
-    meters = [
-        UsageMeterOut(**row)
-        for row in workspace_meters(
-            plan_key=ctx.plan_key,
-            occupants=occupancy.occupants,
-            used_bytes=used_bytes,
-            quotes_count=quotes_count,
-            customers_count=customers_count,
-            quotes_detail_he=quotes_detail_he,
-            customers_detail_he=customers_detail_he,
-        )
-    ]
+    raw_meters = workspace_meters(
+        plan_key=ctx.plan_key,
+        occupants=occupancy.occupants,
+        extra_seats=extra_seats,
+        used_bytes=used_bytes,
+        quotes_count=quotes_count,
+        customers_count=customers_count,
+        quotes_detail_he=quotes_detail_he,
+        customers_detail_he=customers_detail_he,
+    )
+    meters = [UsageMeterOut(**row) for row in raw_meters]
+    members_meter = next((row for row in raw_meters if row["key"] == "max_members"), None)
     return WorkspaceUsageOut(
         workspace_id=str(workspace_id),
         plan_key=ctx.plan_key,
         active_members=occupancy.active_members,
         pending_invites=occupancy.pending_invites,
+        extra_seats=int((members_meter or {}).get("extra_seats") or 0),
+        included_members=(members_meter or {}).get("included_limit"),
+        max_members=(members_meter or {}).get("limit"),
+        remaining_seats=(members_meter or {}).get("remaining"),
         meters=meters,
     )
 

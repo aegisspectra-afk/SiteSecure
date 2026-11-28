@@ -68,9 +68,18 @@ INSERT INTO public.plan_capabilities (plan_key, capability_key, enabled, limit_v
   ('enterprise', 'jobs.checklist', true, NULL, '{}'::jsonb),
   ('enterprise', 'sites.dossier', true, NULL, '{}'::jsonb),
   ('enterprise', 'service.reminders', true, NULL, '{}'::jsonb),
-  ('enterprise', 'quotes.profitability', true, NULL, '{}'::jsonb')
+  ('enterprise', 'quotes.profitability', true, NULL, '{}'::jsonb)
 ON CONFLICT (plan_key, capability_key) DO UPDATE
 SET enabled = EXCLUDED.enabled;
+
+-- Pro must keep a full v3 capability matrix row set (workforce off — quotes mid-tier).
+-- free already inherited these from solo; business/enterprise seeded in 0050.
+INSERT INTO public.plan_capabilities (plan_key, capability_key, enabled, limit_value, config) VALUES
+  ('pro', 'workforce.enabled', false, NULL, '{}'::jsonb),
+  ('pro', 'workforce.max_people', false, 0, '{}'::jsonb),
+  ('pro', 'workforce.scheduling', false, NULL, '{}'::jsonb),
+  ('pro', 'workforce.certifications', false, NULL, '{}'::jsonb)
+ON CONFLICT (plan_key, capability_key) DO NOTHING;
 
 -- Limits: max_members / storage / quotes (0 = unlimited)
 DELETE FROM public.plan_limits

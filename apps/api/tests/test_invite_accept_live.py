@@ -74,6 +74,25 @@ def _auth(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+def _set_plan(settings, workspace_id: str, plan_key: str = "business") -> None:
+    service_key = getattr(settings, "supabase_service_role_key", None) or ""
+    if not service_key or service_key.startswith("test-"):
+        pytest.skip("service role required to set plan")
+    with httpx.Client(timeout=30) as client:
+        res = client.patch(
+            f"{settings.supabase_url}/rest/v1/subscriptions",
+            headers={
+                "apikey": service_key,
+                "Authorization": f"Bearer {service_key}",
+                "Content-Type": "application/json",
+                "Prefer": "return=minimal",
+            },
+            params={"workspace_id": f"eq.{workspace_id}"},
+            json={"plan_key": plan_key, "status": "active"},
+        )
+    assert res.status_code in {200, 204}, res.text
+
+
 def test_invite_accept_happy_path(settings):
     api = TestClient(app)
     password = "Test-Pass-2026!"
@@ -88,6 +107,7 @@ def test_invite_accept_happy_path(settings):
     )
     assert ws.status_code == 200, ws.text
     workspace_id = ws.json()["id"]
+    _set_plan(settings, workspace_id, "business")
 
     invite = api.post(
         f"/api/v1/workspaces/{workspace_id}/invitations",
@@ -145,6 +165,8 @@ def test_invite_wrong_account_peek(settings):
     )
     assert ws.status_code == 200, ws.text
     workspace_id = ws.json()["id"]
+    # Free max_members=1 blocks any invite; Pro allows viewer.
+    _set_plan(settings, workspace_id, "pro")
     invite = api.post(
         f"/api/v1/workspaces/{workspace_id}/invitations",
         headers=_auth(owner_token),
@@ -187,8 +209,10 @@ def test_invite_accept_seat_limit_blocks_stale_invite(settings):
     )
     assert ws.status_code == 200, ws.text
     workspace_id = ws.json()["id"]
+    # Business max_members=5 → fill owner+4, then plant a 6th seat attempt via service role.
+    _set_plan(settings, workspace_id, "business")
 
-    for _ in range(3):
+    for _ in range(4):
         email = f"ss.invite.stale.fill.{uuid.uuid4().hex[:8]}@sitesecure.test"
         inv = api.post(
             f"/api/v1/workspaces/{workspace_id}/invitations",
@@ -205,28 +229,30 @@ def test_invite_accept_seat_limit_blocks_stale_invite(settings):
         assert acc.status_code == 200, acc.text
 
     import hashlib
+    import os
     import secrets
+
+    import psycopg
 
     raw = secrets.token_urlsafe(32)
     token_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
     late_email = f"ss.invite.stale.{uuid.uuid4().hex[:8]}@sitesecure.test"
-    with httpx.Client(timeout=30) as client:
-        planted = client.post(
-            f"{settings.supabase_url}/rest/v1/invitations",
-            headers={
-                "apikey": service_key,
-                "Authorization": f"Bearer {service_key}",
-                "Content-Type": "application/json",
-                "Prefer": "return=representation",
-            },
-            json={
-                "workspace_id": workspace_id,
-                "email": late_email,
-                "role_key": "technician",
-                "token_hash": token_hash,
-            },
-        )
-    assert planted.status_code in {200, 201}, planted.text
+    # Seats are full (owner+4). Plant a stale invite past the DB quota trigger via replication role.
+    db_url = os.environ.get("SITESECURE_ISOLATED_DB_URL") or ""
+    if not db_url:
+        pytest.skip("SITESECURE_ISOLATED_DB_URL required to plant stale invite past quota trigger")
+    with psycopg.connect(db_url) as conn:
+        conn.autocommit = True
+        with conn.cursor() as cur:
+            cur.execute("SET session_replication_role = replica")
+            cur.execute(
+                """
+                INSERT INTO public.invitations (workspace_id, email, role_key, token_hash)
+                VALUES (%s, %s, 'technician', %s)
+                """,
+                (workspace_id, late_email, token_hash),
+            )
+            cur.execute("SET session_replication_role = DEFAULT")
 
     late_token = _signup(settings, late_email, password)
     blocked = api.post(
@@ -234,7 +260,7 @@ def test_invite_accept_seat_limit_blocks_stale_invite(settings):
         headers=_auth(late_token),
         json={"token": raw},
     )
-    assert blocked.status_code == 403, blocked.text
+    assert blocked.status_code == 409, blocked.text
     assert blocked.json()["error"]["code"] == "PLAN_LIMIT_REACHED"
 
 

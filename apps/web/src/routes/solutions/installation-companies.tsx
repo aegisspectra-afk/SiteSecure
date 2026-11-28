@@ -11,8 +11,8 @@ const origin = typeof window !== "undefined" ? window.location.origin : "https:/
 
 function Page() {
   usePublicSeo({
-    title: "פתרון לחברות התקנה — SITE SECURE",
-    description: "סנכרון משרד ושטח לחברות התקנה קטנות: הצעות, פרויקטים ותמונות מהסיור.",
+    title: "לחברות התקנה — SITE SECURE",
+    description: "סנכרון משרד ושטח לחברות התקנה קטנות: הצעות, פרויקטים ותמונות מהביקור באתר.",
     canonical: `${origin}/solutions/installation-companies`,
   });
   return (
@@ -20,7 +20,7 @@ function Page() {
       <section className="mkt-dark mkt-section">
         <div className="mkt-container">
           <h1 className="mkt-h1">לחברות התקנה קטנות</h1>
-          <p className="mkt-lede">משרד ושטח מסונכרנים — בלי לאבד הצעות, תמונות או מעקב אחרי עבודות.</p>
+          <p className="mkt-lede">משרד ושטח מסונכרנים — לקוחות, הצעות ומעקב אחרי עבודות.</p>
         </div>
       </section>
       <section className="mkt-section">

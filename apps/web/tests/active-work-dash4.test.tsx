@@ -15,16 +15,19 @@ vi.mock("@tanstack/react-router", () => ({
     children,
     className,
     params,
+    ...rest
   }: {
     to: string;
     children: ReactNode;
     className?: string;
     params?: Record<string, string>;
+    [key: string]: unknown;
   }) => (
     <a
       href={params ? `${String(to)}?${new URLSearchParams(params).toString()}` : String(to)}
       className={className}
       data-params={params ? JSON.stringify(params) : undefined}
+      {...Object.fromEntries(Object.entries(rest).filter(([key]) => key.startsWith("data-")))}
     >
       {children}
     </a>
@@ -58,13 +61,13 @@ describe("DASH-4 Today / ActiveWork queue", () => {
     expect(screen.getByText("J-00011")).toBeInTheDocument();
     expect(screen.getByText(he.jobStatuses.in_progress)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: he.dashViewToday })).toHaveAttribute("href", "/app/today");
-    const open = document.querySelector(".ops-today-row.is-queue.is-interactive") as HTMLAnchorElement | null;
-    expect(open).toBeTruthy();
-    expect(open?.getAttribute("href")).toContain("/app/jobs/$jobId");
-    expect(open?.getAttribute("data-params")).toContain("job-1");
-    expect(open?.textContent).toContain(he.openLinkedJob);
-    expect(document.querySelector(".ops-today-row.is-queue.is-tone-active")).toBeTruthy();
-    expect(document.querySelector(".ss-activity-row-leading")).toBeTruthy();
+    const open = screen.getByTestId("today-row");
+    expect(open.tagName).toBe("A");
+    expect(open).toHaveAttribute("data-interactive", "true");
+    expect(open.getAttribute("href")).toContain("/app/jobs/$jobId");
+    expect(open.getAttribute("data-params")).toContain("job-1");
+    expect(open.textContent).toContain(he.openLinkedJob);
+    expect(open).toHaveAttribute("data-tone", "active");
   });
 
   it("shows muted no-time state instead of inventing a schedule", () => {
@@ -104,7 +107,8 @@ describe("DASH-4 Today / ActiveWork queue", () => {
       />,
     );
     expect(screen.getByText("לא עבודה")).toBeInTheDocument();
-    expect(document.querySelector(".ops-today-row.is-static")).toBeTruthy();
+    expect(screen.getByTestId("today-row")).toHaveAttribute("data-interactive", "false");
+    expect(screen.getByTestId("today-row").tagName).not.toBe("A");
     expect(screen.queryByRole("link", { name: he.openLinkedJob })).not.toBeInTheDocument();
   });
 
@@ -112,13 +116,13 @@ describe("DASH-4 Today / ActiveWork queue", () => {
     render(<ActiveWork items={[]} compactEmpty />);
     expect(screen.getByText(he.todayRestDay)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: he.dashViewToday })).toHaveAttribute("href", "/app/today");
-    expect(document.querySelector(".ops-today-card.is-queue")).toBeTruthy();
+    expect(screen.getByTestId("dash-today")).toHaveAttribute("data-state", "empty");
   });
 
   it("keeps LTR isolation on times and IDs", () => {
-    const { container } = render(<ActiveWork items={[baseJob()]} />);
-    expect(container.querySelector(".ops-today-time.ltr-meta")).toBeTruthy();
-    expect(container.querySelector(".ops-today-id.ltr-meta")).toBeTruthy();
+    render(<ActiveWork items={[baseJob()]} />);
+    expect(screen.getByTestId("today-row-time")).toHaveAttribute("dir", "ltr");
+    expect(screen.getByTestId("today-row-number")).toHaveAttribute("dir", "ltr");
   });
 
   it("renders long customer/site/title stress fixtures without dropping open CTA", () => {
@@ -141,10 +145,7 @@ describe("DASH-4 Today / ActiveWork queue", () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/לקוח בדיקה ארוך לשם עיצוב/)).toBeInTheDocument();
     expect(screen.getByText(/שדרות הרצל 42/)).toBeInTheDocument();
-    expect(document.querySelector(".ops-today-cta.is-quiet")?.textContent).toContain(
-      he.openLinkedJob,
-    );
-    expect(document.querySelector(".ops-today-context")).toBeTruthy();
-    expect(document.querySelector(".ops-today-card.is-queue")).toBeTruthy();
+    expect(screen.getByTestId("today-row").textContent).toContain(he.openLinkedJob);
+    expect(screen.getByTestId("dash-today")).toHaveAttribute("data-state", "list");
   });
 });

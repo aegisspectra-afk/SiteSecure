@@ -75,7 +75,7 @@ export function NotificationBell() {
       <button
         ref={triggerRef}
         type="button"
-        className="relative inline-flex size-10 items-center justify-center rounded-[var(--radius-control)] text-fg-muted hover:bg-bg-subtle hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        className="relative inline-flex size-[var(--tap-target)] items-center justify-center rounded-[var(--radius-control)] text-fg-muted hover:bg-[color-mix(in_srgb,var(--color-fg)_6%,transparent)] hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         aria-label={he.notificationsBell}
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -84,7 +84,7 @@ export function NotificationBell() {
       >
         <Bell className="size-4" aria-hidden />
         {unread > 0 ? (
-          <span className="absolute end-1 top-1 min-w-4 rounded-full bg-danger px-1 text-[10px] font-semibold text-white">
+          <span className="absolute end-0.5 top-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-danger px-1 text-caption font-semibold leading-none text-danger-fg tabular-nums">
             {unread > 99 ? "99+" : unread}
           </span>
         ) : null}
@@ -95,18 +95,18 @@ export function NotificationBell() {
               ref={panelRef}
               id={menuId}
               role="menu"
-              className="fixed z-50 w-[min(22rem,calc(100vw-1.5rem))] rounded-[var(--radius-card)] border border-border bg-bg-1 p-2 shadow-lg"
+              className="fixed z-50 w-[min(22rem,calc(100vw-1.5rem))] rounded-[var(--radius-panel)] border border-border bg-bg-1 p-2 shadow-popover"
               style={{
                 top: (triggerRef.current?.getBoundingClientRect().bottom ?? 0) + 8,
                 insetInlineEnd: 16,
               }}
             >
               <div className="mb-2 flex items-center justify-between gap-2 px-2 py-1">
-                <p className="text-sm font-semibold text-fg">{he.notificationsTitle}</p>
+                <p className="text-h4 text-fg">{he.notificationsTitle}</p>
                 {unread > 0 ? (
                   <button
                     type="button"
-                    className="text-xs text-fg-muted hover:text-fg"
+                    className="-me-2 inline-flex min-h-[var(--tap-target)] items-center rounded-[var(--radius-control)] px-2 text-body-sm text-action-text hover:bg-action-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                     onClick={() => markAll.mutate()}
                   >
                     {he.notificationsMarkAll}
@@ -114,9 +114,9 @@ export function NotificationBell() {
                 ) : null}
               </div>
               {listQuery.isError && !listQuery.isFetching ? (
-                <p className="px-2 py-3 text-sm text-fg-muted">{he.notificationsError}</p>
+                <p className="px-2 py-3 text-body-sm text-fg-muted">{he.notificationsError}</p>
               ) : items.length === 0 ? (
-                <p className="px-2 py-3 text-sm text-fg-muted">{he.notificationsEmpty}</p>
+                <p className="px-2 py-3 text-body-sm text-fg-muted">{he.notificationsEmpty}</p>
               ) : (
                 <ul className="max-h-80 overflow-auto">
                   {items.map((item) => {
@@ -126,7 +126,7 @@ export function NotificationBell() {
                         <button
                           type="button"
                           role="menuitem"
-                          className={`flex w-full flex-col items-start gap-0.5 rounded-[var(--radius-control)] px-2 py-2 text-start text-sm hover:bg-bg-subtle ${unreadItem ? "font-medium" : "text-fg-muted"}`}
+                          className={`flex w-full flex-col items-start gap-0.5 min-h-[var(--tap-target)] justify-center rounded-[var(--radius-control)] px-2 py-2 text-start text-body-sm hover:bg-[color-mix(in_srgb,var(--color-fg)_6%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus ${unreadItem ? "font-medium" : "text-fg-muted"}`}
                           onClick={() => {
                             if (unreadItem) markOne.mutate(item.id);
                             setOpen(false);
@@ -134,7 +134,7 @@ export function NotificationBell() {
                           }}
                         >
                           <span>{item.title}</span>
-                          {item.body ? <span className="text-xs text-fg-muted">{item.body}</span> : null}
+                          {item.body ? <span className="text-caption text-fg-muted">{item.body}</span> : null}
                         </button>
                       </li>
                     );
@@ -143,7 +143,7 @@ export function NotificationBell() {
               )}
               <Link
                 to="/app/settings/notifications"
-                className="mt-1 block px-2 py-2 text-xs text-fg-muted hover:text-fg"
+                className="mt-1 flex min-h-[var(--tap-target)] items-center rounded-[var(--radius-control)] px-2 text-body-sm text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
                 onClick={() => setOpen(false)}
               >
                 {he.notificationsPrefs}

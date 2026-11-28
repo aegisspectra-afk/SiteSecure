@@ -226,6 +226,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   return createElement(SessionContext.Provider, { value }, children);
 }
 
+/** Like useSession, but returns null outside a provider (public pages rendered in isolation). */
+export function useOptionalSession(): SessionState | null {
+  return useContext(SessionContext);
+}
+
 export function useSession() {
   const ctx = useContext(SessionContext);
   if (!ctx) throw new Error("useSession must be used within SessionProvider");

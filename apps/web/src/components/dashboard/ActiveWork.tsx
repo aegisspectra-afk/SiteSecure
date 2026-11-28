@@ -1,9 +1,11 @@
 import type { DashboardItem } from "@site-secure/api-client";
+import { Status, cn, type StatusTone } from "@site-secure/ui";
 import { Link } from "@tanstack/react-router";
 import { Clock } from "lucide-react";
 import { he } from "../../i18n/he";
+import { DashEmpty, DashPanel, DashPanelHeader, dashLinkClass, dashRowClass, dashSecondaryActionClass } from "./dash-ui";
 
-function formatTime(value: string | null): string | null {
+function formatTime(value: string | null | undefined): string | null {
   if (!value) return null;
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return null;
@@ -30,6 +32,14 @@ export function todayStatusTone(
   return "neutral";
 }
 
+const statusTone: Record<ReturnType<typeof todayStatusTone>, StatusTone> = {
+  active: "info",
+  success: "success",
+  warning: "warning",
+  info: "neutral",
+  neutral: "neutral",
+};
+
 function statusLabel(status: string | null | undefined): string | null {
   if (status && status in he.jobStatuses) {
     return he.jobStatuses[status as keyof typeof he.jobStatuses];
@@ -42,50 +52,63 @@ function ActiveWorkRow({ item }: { item: DashboardItem }) {
   const schedule = formatTodaySchedule(item);
   const tone = todayStatusTone(item.status, item.severity);
   const label = statusLabel(item.status);
-  const rowClass = [
-    "ops-today-row",
-    "is-queue",
-    isJob ? "is-interactive" : "is-static",
-    `is-tone-${tone}`,
-  ].join(" ");
+  const rowData = {
+    "data-testid": "today-row",
+    "data-tone": tone,
+    "data-interactive": isJob ? "true" : "false",
+  };
   const body = (
-    <div className="ss-activity-row">
-      <span className="ss-activity-row-leading">
-        <Clock aria-hidden strokeWidth={1.75} />
+    <>
+      <span
+        className={cn(
+          "flex size-10 shrink-0 items-center justify-center rounded-full",
+          tone === "active" ? "bg-info-subtle text-info" : "bg-[color-mix(in_srgb,var(--color-fg)_4%,transparent)] text-fg-muted",
+        )}
+        aria-hidden
+      >
+        <Clock className="size-[18px]" strokeWidth={1.75} />
       </span>
-      <div className="ss-activity-row-body">
-        <p className="ops-today-title">{item.title_he || item.number}</p>
-        <p className="ops-today-context">
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-body font-semibold text-fg [overflow-wrap:anywhere]">{item.title_he || item.number}</span>
+        <span className="text-body-sm text-fg-muted [overflow-wrap:anywhere]">
           {[item.customer_name, item.site_name].filter(Boolean).join(" · ") || "—"}
-        </p>
-        {label ? <span className="ops-today-status">{label}</span> : null}
-        {item.number ? (
-          <span className="ops-today-id ltr-meta" dir="ltr">
-            {item.number}
+        </span>
+        {label || item.number ? (
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {label ? <Status tone={statusTone[tone]} label={label} /> : null}
+            {item.number ? (
+              <bdi className="text-body-sm tabular-nums text-fg-muted" dir="ltr" data-testid="today-row-number">
+                {item.number}
+              </bdi>
+            ) : null}
           </span>
         ) : null}
-      </div>
-      <div className="ss-activity-row-trailing">
+      </span>
+      <span className="flex shrink-0 flex-col items-end gap-1 text-end">
         {schedule ? (
-          <span className="ops-today-time ltr-meta" dir="ltr">
+          <bdi className="text-body-sm font-semibold tabular-nums text-fg" dir="ltr" data-testid="today-row-time">
             {schedule}
-          </span>
+          </bdi>
         ) : (
-          <span className="ops-today-time is-empty">{he.fieldNoSchedule}</span>
+          <span className="text-body-sm text-fg-muted">{he.fieldNoSchedule}</span>
         )}
-        {isJob ? <span className="ops-today-cta is-quiet">{he.openLinkedJob}</span> : null}
-      </div>
-    </div>
+        {isJob ? <span className="text-body-sm font-medium text-action-text">{he.openLinkedJob}</span> : null}
+      </span>
+    </>
   );
 
   if (isJob) {
     return (
-      <Link className={rowClass} to="/app/jobs/$jobId" params={{ jobId: item.entity_id }}>
+      <Link className={dashRowClass(true)} to="/app/jobs/$jobId" params={{ jobId: item.entity_id }} {...rowData}>
         {body}
       </Link>
     );
   }
-  return <div className={rowClass}>{body}</div>;
+  return (
+    <div className={dashRowClass(false)} {...rowData}>
+      {body}
+    </div>
+  );
 }
 
 export function ActiveWork({
@@ -95,40 +118,43 @@ export function ActiveWork({
   items: DashboardItem[];
   compactEmpty?: boolean;
 }) {
+  const viewToday = (
+    <Link to="/app/today" className={dashLinkClass}>
+      {he.dashViewToday}
+    </Link>
+  );
+
   if (!items.length && compactEmpty) {
     return (
-      <section className="ops-today-card is-empty is-queue is-compact-empty" aria-labelledby="active-work-heading">
-        <div className="ops-section-head is-today">
-          <h2 id="active-work-heading" className="ops-section-title is-today">
-            {he.todayTitle}
-          </h2>
-          <Link to="/app/today" className="ops-section-link">
-            {he.dashViewToday}
-          </Link>
-        </div>
-        <p className="ops-today-empty-text">{he.todayRestDay}</p>
-      </section>
+      <DashPanel aria-labelledby="active-work-heading" data-testid="dash-today" data-state="empty">
+        <DashPanelHeader title={he.todayTitle} titleId="active-work-heading" action={viewToday} />
+        <DashEmpty
+          title={he.todayRestDay}
+          body={he.todayEmptyWhy}
+          action={
+            <Link
+              to="/app/projects"
+              search={{ quoteId: undefined, customerId: undefined, siteId: undefined }}
+              className={dashSecondaryActionClass}
+            >
+              {he.todayEmptyNextCta}
+            </Link>
+          }
+        />
+      </DashPanel>
     );
   }
 
   return (
-    <section className="ops-today-card is-dense is-queue" aria-labelledby="active-work-heading">
-      <div className="ops-section-head is-today">
-        <div className="ops-today-head-main">
-          <h2 id="active-work-heading" className="ops-section-title is-today">
-            {he.todayTitle}
-          </h2>
-          {items.length ? (
-            <span className="ops-section-count">{he.activeWorkCount(items.length)}</span>
-          ) : null}
-        </div>
-        <Link to="/app/today" className="ops-section-link">
-          {he.dashViewToday}
-        </Link>
-      </div>
-
+    <DashPanel aria-labelledby="active-work-heading" data-testid="dash-today" data-state={items.length ? "list" : "empty"}>
+      <DashPanelHeader
+        title={he.todayTitle}
+        titleId="active-work-heading"
+        count={items.length ? he.activeWorkCount(items.length) : null}
+        action={viewToday}
+      />
       {items.length ? (
-        <ul className="ops-today-list is-queue">
+        <ul className="flex flex-col divide-y divide-border">
           {items.map((item) => (
             <li key={item.entity_id}>
               <ActiveWorkRow item={item} />
@@ -136,8 +162,8 @@ export function ActiveWork({
           ))}
         </ul>
       ) : (
-        <p className="ops-today-empty-text">{he.activeWorkEmpty}</p>
+        <DashEmpty title={he.activeWorkEmpty} />
       )}
-    </section>
+    </DashPanel>
   );
 }

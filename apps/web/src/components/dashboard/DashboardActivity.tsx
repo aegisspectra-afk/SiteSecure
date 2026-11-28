@@ -1,6 +1,7 @@
 import { ActivityRow } from "@site-secure/ui";
 import { Activity } from "lucide-react";
 import { he } from "../../i18n/he";
+import { DashPanel, DashPanelHeader } from "./dash-ui";
 
 function formatWhen(value: string): string {
   const date = new Date(value);
@@ -23,28 +24,26 @@ export function DashboardActivity({
   if (!rows.length) return null;
 
   return (
-    <section className="ops-activity-panel" aria-labelledby="dash-activity-heading">
-      <div className="ops-section-head is-tight">
-        <h2 id="dash-activity-heading" className="ops-section-title is-secondary">
-          {he.activityTitleLimited}
-        </h2>
+    <DashPanel aria-labelledby="dash-activity-heading" data-testid="dash-activity">
+      <div className="flex flex-col gap-0.5">
+        <DashPanelHeader title={he.activityTitleLimited} titleId="dash-activity-heading" />
+        <p className="text-body-sm text-fg-muted">{he.activityLeadLimited}</p>
       </div>
-      <p className="ops-activity-lead">{he.activityLeadLimited}</p>
-      <ul className="ops-activity-list">
+      <ul className="flex flex-col divide-y divide-border">
         {rows.map((item) => (
-          <li key={`${item.entity_type}-${item.entity_id}-${item.occurred_at}`} className="ops-activity-row">
+          <li key={`${item.entity_type}-${item.entity_id}-${item.occurred_at}`} className="py-2.5" data-testid="dash-activity-row">
             <ActivityRow
               leading={<Activity aria-hidden strokeWidth={1.75} />}
-              title={item.title_he}
+              title={<span className="text-body">{item.title_he}</span>}
               trailing={
-                <span className="ops-activity-time public-mono ltr-meta" dir="ltr">
+                <bdi className="text-body-sm font-normal tabular-nums text-fg-muted" dir="ltr">
                   {formatWhen(item.occurred_at)}
-                </span>
+                </bdi>
               }
             />
           </li>
         ))}
       </ul>
-    </section>
+    </DashPanel>
   );
 }

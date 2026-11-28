@@ -3,8 +3,10 @@ import { Button, Input } from "@site-secure/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { he } from "../../../i18n/he";
-import { planQuotaMessage } from "../../../lib/plan-quota";
+import { activeMembership } from "../../../lib/active-membership";
+import { planQuotaNotice, type PlanQuotaNotice } from "../../../lib/plan-quota";
 import { useSession } from "../../../lib/session";
+import { PlanQuotaAlert } from "../../billing/PlanQuotaAlert";
 
 export function CustomerCreateFlow({
   onCreated,
@@ -15,11 +17,13 @@ export function CustomerCreateFlow({
 }) {
   const { session, api } = useSession();
   const queryClient = useQueryClient();
-  const workspaceId = session?.memberships[0]?.workspace_id;
+  const membership = activeMembership(session);
+  const workspaceId = membership?.workspace_id;
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [quotaNotice, setQuotaNotice] = useState<PlanQuotaNotice | null>(null);
 
   const create = useMutation({
     mutationFn: () =>
@@ -30,13 +34,16 @@ export function CustomerCreateFlow({
       }),
     onSuccess: (row) => {
       setFormError(null);
+      setQuotaNotice(null);
       void queryClient.invalidateQueries({ queryKey: ["customers", workspaceId] });
       void queryClient.invalidateQueries({ queryKey: ["activation-customers", workspaceId] });
       void queryClient.invalidateQueries({ queryKey: ["usage", workspaceId] });
       onCreated({ id: row.id, name: row.display_name });
     },
     onError: (err) => {
-      setFormError(planQuotaMessage(err) ?? (err instanceof ApiClientError ? err.message : he.customersError));
+      const notice = planQuotaNotice(err, membership?.plan_key);
+      setQuotaNotice(notice);
+      setFormError(notice ? null : (err instanceof ApiClientError ? err.message : he.customersError));
     },
   });
 
@@ -61,7 +68,7 @@ export function CustomerCreateFlow({
       />
       <Input id="quote-flow-c-email" label={he.email} value={email} onChange={(ev) => setEmail(ev.target.value)} />
       <Input id="quote-flow-c-phone" label={he.phone} value={phone} onChange={(ev) => setPhone(ev.target.value)} />
-      {formError ? <p className="text-sm text-danger">{formError}</p> : null}
+      <PlanQuotaAlert notice={quotaNotice} fallbackError={formError} workspaceId={workspaceId} />
       <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
         <button type="button" className="quote-flow-back" onClick={onBack}>
           {he.workflowBack}

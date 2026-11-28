@@ -26,7 +26,7 @@ REQUIRED_CAPABILITIES = [
     ("site_ai.cross_module_analysis", "boolean"),
 ]
 
-PLANS = ("solo", "business", "enterprise")
+PLANS = ("free", "pro", "business", "enterprise")
 
 
 def _service() -> tuple[str, str] | None:
@@ -66,14 +66,24 @@ def test_capabilities_registry_seeded(service_headers):
 
 def test_plan_capabilities_complete_matrix(service_headers):
     url, headers = service_headers
-    r = httpx.get(
-        f"{url}/rest/v1/plan_capabilities",
-        headers=headers,
-        params={"select": "plan_key,capability_key,enabled,limit_value,config", "order": "plan_key,capability_key"},
-        timeout=30,
-    )
-    assert r.status_code == 200, r.text
-    rows = {(row["plan_key"], row["capability_key"]): row for row in r.json()}
+    # Fetch per plan — PostgREST default max-rows (often 100) truncates the full matrix
+    # after C1 added §8 commercial caps (4×26+ rows).
+    rows: dict[tuple[str, str], dict] = {}
+    for plan in PLANS:
+        r = httpx.get(
+            f"{url}/rest/v1/plan_capabilities",
+            headers=headers,
+            params={
+                "select": "plan_key,capability_key,enabled,limit_value,config",
+                "plan_key": f"eq.{plan}",
+                "order": "capability_key",
+                "limit": "500",
+            },
+            timeout=30,
+        )
+        assert r.status_code == 200, r.text
+        for row in r.json():
+            rows[(row["plan_key"], row["capability_key"])] = row
     for plan in PLANS:
         for key, value_type in REQUIRED_CAPABILITIES:
             row = rows.get((plan, key))
@@ -86,14 +96,14 @@ def test_plan_capabilities_complete_matrix(service_headers):
 
 
 def test_free_field_service_not_reduced(service_headers):
-    """Solo/Free must keep field_service.enabled; monthly WO not inventing a finite cap."""
+    """Free must keep field_service.enabled; monthly WO not inventing a finite cap."""
     url, headers = service_headers
     r = httpx.get(
         f"{url}/rest/v1/plan_capabilities",
         headers=headers,
         params={
             "select": "capability_key,enabled,limit_value,config",
-            "plan_key": "eq.solo",
+            "plan_key": "eq.free",
             "capability_key": "in.(field_service.enabled,field_service.monthly_work_orders)",
         },
         timeout=30,
@@ -123,11 +133,11 @@ def test_legacy_features_and_plan_features_untouched(service_headers):
     pf = httpx.get(
         f"{url}/rest/v1/plan_features",
         headers=headers,
-        params={"select": "plan_key,feature_key", "plan_key": "eq.solo", "feature_key": "eq.service"},
+        params={"select": "plan_key,feature_key", "plan_key": "eq.free", "feature_key": "eq.service"},
         timeout=30,
     )
     assert pf.status_code == 200, pf.text
-    assert pf.json(), "solo still includes legacy service feature"
+    assert pf.json(), "free still includes legacy service feature"
 
 
 def test_authenticated_cannot_mutate_capabilities(service_headers):

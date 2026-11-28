@@ -1,7 +1,7 @@
 import { Button, EmptyState, ErrorState, Input, PageHeader, Select, Status, Table, TBody, TD, TH, THead, TR } from "@site-secure/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
-import { useState, type FormEvent } from "react";
+import { Link, createFileRoute } from "@tanstack/react-router";
+import { useEffect, useState, type FormEvent } from "react";
 import { RequirePermission } from "../../../components/settings/RequirePermission";
 import { he } from "../../../i18n/he";
 import { ApiClientError } from "@site-secure/api-client";
@@ -9,10 +9,14 @@ import { assignableInviteRoles, seatBucket } from "@site-secure/authz";
 import type { WorkspaceUsageMeter } from "@site-secure/api-client";
 import { planLabel, roleLabel } from "../../../lib/app-nav";
 import { can } from "../../../lib/can";
+import { BILLING_ROUTE, planQuotaNotice, type PlanQuotaNotice } from "../../../lib/plan-quota";
 import { useSession } from "../../../lib/session";
 import { formatStorageBytes } from "../../../lib/ux-metrics";
 
 function formatMeterUsage(row: WorkspaceUsageMeter): string {
+  if (row.capability_unavailable || (!row.unlimited && row.limit <= 0 && row.unit === "seats")) {
+    return "לא כלול בתוכנית";
+  }
   if (row.unlimited) return he.usersUsageUnlimited;
   if (row.unit === "bytes") {
     return `${formatStorageBytes(row.current)} / ${formatStorageBytes(row.limit)}`;
@@ -63,8 +67,10 @@ function UsersBody() {
   const canInvite = can(membership?.role_key, "users.invite", membership?.features ?? [], grants);
   const canManage = can(membership?.role_key, "users.manage", membership?.features ?? [], grants);
   const [email, setEmail] = useState("");
-  const [roleKey, setRoleKey] = useState("technician");
+  const defaultRoles = assignableInviteRoles(membership?.plan_key);
+  const [roleKey, setRoleKey] = useState(() => defaultRoles[0] ?? "viewer");
   const [formError, setFormError] = useState<string | null>(null);
+  const [quotaNotice, setQuotaNotice] = useState<PlanQuotaNotice | null>(null);
   const [inviteLink, setInviteLink] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -90,21 +96,39 @@ function UsersBody() {
   });
 
   const meters = usageQuery.data?.meters ?? [];
-  const selectedRole = rolesQuery.data?.find((r) => r.key === roleKey);
-  const seatRoleKey = selectedRole?.base_role_key ?? roleKey;
+  const planInviteSet = new Set(defaultRoles);
+  const inviteRoleValues = (rolesQuery.data ?? [])
+    .filter((role) => planInviteSet.has(role.base_role_key) && role.key !== "owner" && role.base_role_key !== "owner")
+    .map((role) => role.key);
+  const effectiveRoleKey = inviteRoleValues.length === 0 || inviteRoleValues.includes(roleKey) ? roleKey : inviteRoleValues[0];
+  useEffect(() => {
+    if (inviteRoleValues.length > 0 && !inviteRoleValues.includes(roleKey)) {
+      setRoleKey(inviteRoleValues[0]);
+    }
+  }, [inviteRoleValues.join(","), roleKey]);
+
+  const selectedRole = rolesQuery.data?.find((r) => r.key === effectiveRoleKey);
+  const seatRoleKey = selectedRole?.base_role_key ?? effectiveRoleKey;
+  const membersMeter = meters.find((row) => row.key === "max_members");
   const seatMeter = meters.find((row) => row.key === seatBucket(seatRoleKey));
-  const atSeatLimit = Boolean(seatMeter?.at_limit);
+  const isTechRole = seatRoleKey === "technician" || seatRoleKey === "founding_technician";
+  const atSeatLimit = Boolean(
+    membersMeter?.at_limit ||
+    (isTechRole && (!planInviteSet.has("technician") || seatMeter?.at_limit || seatMeter?.capability_unavailable)) ||
+    (!membersMeter && seatMeter?.at_limit),
+  );
 
   const invite = useMutation({
     mutationFn: () =>
       api.createInvitation(workspaceId!, {
         email: email.trim(),
-        role_key: selectedRole?.base_role_key ?? roleKey,
+        role_key: selectedRole?.base_role_key ?? effectiveRoleKey,
       }),
     onSuccess: (row) => {
       setEmail("");
-      setRoleKey("technician");
+      setRoleKey(inviteRoleValues[0] ?? defaultRoles[0] ?? "viewer");
       setFormError(null);
+      setQuotaNotice(null);
       setCopied(false);
       if (row.token) {
         setInviteLink(`${window.location.origin}/invite/${row.token}`);
@@ -116,10 +140,13 @@ function UsersBody() {
       void queryClient.invalidateQueries({ queryKey: ["usage", workspaceId] });
     },
     onError: (err) => {
-      if (err instanceof ApiClientError && err.code === "PLAN_LIMIT_REACHED") {
-        setFormError(`${he.planLimitReached} ${he.planLimitHint}`);
+      const notice = planQuotaNotice(err, membership?.plan_key);
+      if (notice) {
+        setQuotaNotice(notice);
+        setFormError(notice.message);
         return;
       }
+      setQuotaNotice(null);
       setFormError(err instanceof ApiClientError ? err.message : he.sessionError);
     },
   });
@@ -218,7 +245,7 @@ function UsersBody() {
           <Select
             id="invite-role"
             label={he.role}
-            value={roleKey}
+            value={effectiveRoleKey}
             onChange={(ev) => setRoleKey(ev.target.value)}
           >
             {inviteRoles.map((role) => (
@@ -241,12 +268,23 @@ function UsersBody() {
       ) : null}
       {canInvite && atSeatLimit ? (
         <p id="seat-limit-hint" className="text-sm text-fg-muted" role="status">
-          {he.planLimitReached} {he.planLimitHint}
+          {he.planLimitReached} {he.planLimitHint}{" "}
+          <Link to={BILLING_ROUTE} className="font-medium text-action hover:underline">
+            לפרטי תוכנית ובקשת מעבר מסלול
+          </Link>
         </p>
       ) : null}
       {formError ? (
         <p className="text-sm text-danger" role="alert">
           {formError}
+          {quotaNotice?.ctaHref ? (
+            <>
+              {" "}
+              <Link to={quotaNotice.ctaHref} className="font-medium text-action hover:underline">
+                {quotaNotice.ctaLabel}
+              </Link>
+            </>
+          ) : null}
         </p>
       ) : null}
       {inviteLink ? (

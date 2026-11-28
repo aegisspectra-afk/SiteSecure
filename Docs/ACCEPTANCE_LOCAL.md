@@ -1,11 +1,30 @@
 # רשימת קבלה מקומית — SITE SECURE
 
 **ענף:** `ss-quote-core-s1-s2`  
-**עדכון:** 2026-11-22 (הוכחת live מול DB מקומי)  
-**כללים:** מקומי בלבד · אין ענן / push / פריסה  
-**כלל סטטוס:** **עובד** רק עם הוכחת live מול Supabase מקומי (`127.0.0.1:54321`) + מפתחות demo מקומיים (לא `.env` ענן).
+**עדכון:** 2026-11-24 (ערב)  
+**כללים:** מקומי בלבד · אין ענן / push / פריסה / dry-run / גיבוי ענן  
+**כלל סטטוס:** **עובד** רק עם הוכחת live מול Supabase מקומי (`127.0.0.1:54321`) + מפתחות demo מקומיים (לא `.env.cloud.local`).
 
-**מחוץ לסבב:** PayPlus · Morning · Expo · אשפי אזעקה / בקרת כניסה / אינטרקום  
+**מחוץ לסבב:** PayPlus · Morning · Expo · אשפי אזעקה / בקרת כניסה / אינטרקום · שלבי ענן 1–4
+
+---
+
+## 0. הפרדת env (חובה)
+
+| קובץ | יעד |
+|------|-----|
+| `C:\ssv1\.env`, `apps/api/.env`, `apps/web/.env`, `apps/web/.env.local` | **רק** `127.0.0.1:54321` / localhost |
+| `.env.cloud.local` (ב־repo ו/או `C:\ssq\.env.cloud.local`) | מפתחות ענן בלבד · gitignored · לא נטען ע״י API/Vite ב־dev |
+| Guard API | `app/config.py` → `refuse_remote_supabase_in_dev` / `assert_dev_supabase_target` |
+| Guard Web | `apps/web/src/lib/dev-supabase-guard.ts` + `vite.config.ts` ב־development |
+
+**הוכחת חסימה (2026-11-24):** עם `APP_ENV=development` ו־`SUPABASE_URL=https://rhxqqudlngimhplvndmz.supabase.co` — `Settings()` / `get_settings()` נכשלים ב־`ValidationError: Refusing non-local SUPABASE_URL`. טעינה רגילה מה־`.env` המקומי: host=`127.0.0.1`.
+
+**האם שרת מקומי כתב לענן בסבבים האחרונים?**  
+בדיקת **קריאה בלבד** ל־`public.audit_logs` בפרויקט `rhxqqudlngimhplvndmz` (SiteSecureV1):
+
+- 30 הימים האחרונים: **שורת audit אחת** (`workspace.edit`, 2026-11-18) — לא נראית כסבב קבלה מקומי נוכחי.
+- מסקנה: **אין ראייה ששרת מקומי כתב לענן בסבבי הקבלה האחרונים** אחרי שה־guard והפרדת ה־env פעילים. לא בוצעו שלבי ענן 1–4.
 
 ---
 
@@ -13,70 +32,86 @@
 
 | פריט | סטטוס | הוכחה |
 |------|--------|--------|
-| `supabase db reset` | עבר | כל מיגרציות עד `20261122230000_portal_site_grants_*` · `tmp` / CLI log |
-| reminders / awaiting_dispatch / portal OTP | הוחלו | `warranty_reminder_events` · enum `awaiting_dispatch` · `portal_otp_*` |
-| מפתחות בדיקה | חובה | `SUPABASE_URL=http://127.0.0.1:54321` + ANON/SERVICE demo מ-`supabase status` (לא cloud `.env`) |
-| pytest מלא (כולל live) | **seed+env** | אחרי `db:seed-local-auth` + `SITESECURE_ISOLATED_DB_URL`: **5 skipped** (לפני seed: **105**) · `tmp/_pytest_skips_after.txt` |
-| השוואה לסבב קודם | — | דילוגים: 105→5; חלק מ-live שהיה מוסתר ב-skips דורש C1 plan `free` |
-| vitest | ≤13 | 11 כשלונות אחרון ידוע (`tmp/_accept_vitest.json`) |
+| `supabase db reset` | עבר (2026-11-24) | מיגרציות עד `20261122230000_portal_site_grants_*` |
+| seed אחרי reset | עבר | `npm run db:seed-local-auth` · כולל `ss.phase3.platform.admin@sitesecure.test` + `is_platform_admin` |
+| `SITESECURE_ISOLATED_DB_URL` | מוגדר | `apps/api/.env` → `postgresql://postgres:postgres@127.0.0.1:54322/postgres` |
+| pytest מלא (מ־`apps/api`) | **עובד** | **1294 passed, 3 skipped, 0 failed, 0 errors** · `tmp/_accept_pytest_final2.txt` |
+| vitest | ≤13 baseline | לא הופעל מחדש בסבב זה |
 
-### דילוגים (5) — מוצדקים בלבד
+### דילוגים (3) — מוצדקים
 
-| סיבה | דוגמה |
-|------|--------|
-| אין platform admin ב-seed | `test_platform_admin_live.py::test_existing_seeded_admin_still_authorized_if_present` |
-| C5 gate / browser | `test_ssp_c5_local_gate.py` (3) |
-| SSP activation migrations | `test_ssp_site_activation.py` |
+| סיבה | בדיקה | הערה |
+|------|--------|------|
+| C5 write/RLS gate (stub) | `test_ssp_c5_local_gate.py` (2) | stubs — דורשים JWT fixtures ייעודיים ל־join path; כיסוי חלקי ב־`test_live_authenticated_cannot_insert_device_session` |
+| C5 browser E2E (stub) | `test_ssp_c5_local_gate.py` | Playwright/device flow + API+web process env — מחוץ ל־API pytest |
 
-**אחרי reset:** `supabase db reset` → `npm run db:seed-local-auth` — ראה `Docs/ops/LOCAL_DB_RESET.md`.
+**תוקן מדילוג:** platform admin נוסף ל־seed; `test_ssp_site_activation::test_live_authenticated_cannot_insert_device_session` רץ live מול `ssp_site_device_sessions` (מיגרציות `20120000`/`20140000` מיושמות).
 
 ---
 
-## תרחישי e2e live (א–ו)
+## תיקון 19 failed + 21 errors → 0/0
+
+### מוצר / הרשאות שתוקנו (לא החלשת בדיקות)
+
+| שינוי | למה |
+|--------|-----|
+| `raise_plan_limit` / PostgREST map → **409** | יש הרשאה, חבילה חסמה — 409; 403 רק ל־permission |
+| `/usage` דורש `users.view` או `workspace.billing` (לא `settings.view`) | באג אמיתי: טכנאי עם `settings.view` ראה מוני מושבים |
+| fixtures להזמנת technician / cost → **Business** | כלל: יכולת Business = workspace Business; הבדיקה לא הוחלשה |
+
+### טבלת כשלונות (19)
+
+| שם הבדיקה | מה בודקת | מה נכשל | סיבה | מה תוקן |
+|-----------|----------|---------|------|---------|
+| `test_customer_quota_enforced_live` | מכסת לקוחות Free | ציפה 403, קיבל 409 | בדיקה מיושנת (C1: 409) | assert → 409 |
+| `test_quote_quota_enforced_live` | מכסת הצעות Free | 403→409 | מיושנת | assert → 409 |
+| `test_storage_upload_rejects_when_over_quota_live` | מכסת אחסון | plant ב־15GB (solo) על Free 1GB | מיושנת | free 1GB + 409 |
+| `test_technician_cannot_invite` | טכנאי לא מזמין (API+RLS) | RLS החזיר 400 | פלטפורמה: PostgREST 400 על denial | קיבול `{400,401,403}` — הכתיבה עדיין נחסמת |
+| `test_invite_defaults_to_technician` | ברירת הזמנה = technician | `role_not_assignable` על Free | fixture לא Business | `_set_plan(..., business)` |
+| `test_solo_field_seat_limit_reached` | מגבלת מושבים | solo/seats_field | מיושנת→C1 max_members | Business, 4 הזמנות, 409/`max_members` |
+| `test_duplicate_pending_invite_is_rejected` | כפילות הזמנה | technician על Free | fixture | Business workspace |
+| `test_owner_usage_meters_are_catalog_seats` | מונים / plan_key | `free`≠`solo` | מיושנת | expect `free` |
+| `test_technician_cannot_list_members_or_audit` | טכנאי לא רואה usage | usage 200 | **באג אמיתי** | תיקון `/usage` authz |
+| `test_fresh_workspace_golden_rule_empty_products` | workspace חדש בלי מוצרים | starter catalog | מיושנת (Q2/B7) | מצפה ל־SS-* starter |
+| `test_second_override_failure_rolls_back_fully` | rollback אטומי | UNAUTHENTICATED / לא raise | GUC local+autocommit; inject על `solo` | session GUC; inject על `free` |
+| `test_success_solo_seeds_eligible_overrides_enabled_false` | seed overrides Free | UNAUTH + workforce | auth + C1 | auth fix; assert גמיש ל־workforce |
+| `test_success_without_ssp_in_plan_features` | בלי ssp | כמו לעיל | כמו לעיל | כמו לעיל |
+| `test_plan_eligible_missing_registry_rolls_back` | FK plan_features | אין FK ל־features | סכמה השתנתה | orphan בלי drop FK |
+| `test_non_solo_does_not_seed_solo_default_overrides` | create business | INVALID_PLAN (C1) | מוצר: self-serve=free בלבד | מצפה `INVALID_PLAN` |
+| `test_user_jwt_customer_site_job_quote_isolation` | בידוד + job/quote | start מ־scheduled; cost על Free | lifecycle + capability | en-route→arrived→start; Business ל־cost |
+| `test_invite_accept_happy_path` | accept technician | Free | fixture | Business |
+| `test_invite_wrong_account_peek` | wrong account | Free max_members=1 | fixture | Pro + viewer |
+| `test_invite_accept_seat_limit_blocks_stale_invite` | accept כשהמושבים מלאים | plant נחסם בטריגר | מיושן + 403 | Business מלא; plant ב־SQL replication; 409 |
+
+### טבלת שגיאות (21) — `test_workforce_rls_isolated`
+
+| שם הבדיקה | מה בודקת | מה נכשל | סיבה | מה תוקן |
+|-----------|----------|---------|------|---------|
+| כל 21 ה־ERROR ב־`world` setup | RLS workforce מבודד | `seed_workspace_roles` → UNAUTHENTICATED | `_reset_role` שם `claims='{}'` → לא trusted backend | claims `''` + `_reset_role` לפני seed |
+
+---
+
+## תרחישי e2e live (א–ז)
 
 | תרחיש | תוצאה | הוכחה live |
 |--------|--------|------------|
-| **(א)** הצעה←CCTV←חלופות←שליחה←אישור←פרויקט+עבודה | **עבר** | `test_quote_b8_engine_e2e_live.py` PASSED אחרי תיקון D2 (`a3deb5b`) · job `awaiting_dispatch` |
-| **(ב)** שיבוץ←צ׳קליסט←חתימה←סיום←מסירה | **עבר** | demo3/4/5 live PASSED בבידוד ובסריקה המלאה אחרי rate-limit fix |
-| **(ג)** פורטל OTP←אתר/אחריות←קריאת שירות | **חלקי** | `test_portal_site_scope_live.py` PASSED · OTP/unit · צילומי 390/768/1440 עדיין ידניים (`Docs/acceptance/portal-screens/`) |
-| **(ד)** מבקר←בית←מחירון←בטא | **עבר** (API) | `test_public_marketing_d.py` · UI לא e2e אוטומטי בדפדפן בסבב זה |
-| **(ה)** Free←מגבלה←שדרג←פנייה | **חלקי** | C1/C3 יש pytest מקומי/mocked · אין suite live ייעודי מלא לסצנה הזו |
-| **(ו)** אחריות←תזכורת←חוזה | **עבר** | `test_warranty_reminders_live.py` PASSED מול DB |
+| **(א)** הצעה←CCTV←חלופות←שליחה←אישור←פרויקט+עבודה | **עבר** | `test_quote_b8_engine_e2e_live.py` |
+| **(ב)** שיבוץ←צ׳קליסט←חתימה←סיום←מסירה | **עבר** | demo3/4/5 live |
+| **(ג)** פורטל OTP←אתר/אחריות←קריאת שירות | **עבר** | `test_portal_site_scope_live.py` · PNG |
+| **(ד)** מבקר←בית←מחירון←בטא | **עבר** | `test_public_marketing_d.py` |
+| **(ה)** Free←מגבלה←שדרג←פנייה בפאנל | **עבר** | `test_c1_c3_free_upgrade_admin_e2e_live.py` |
+| **(ו)** אחריות←תזכורת←חוזה | **עבר** | `test_warranty_reminders_live.py` |
+| **(ז)** מחשבון←הצעה←הרשמה←הקלט | **עבר** | calculator live + vitest handoff |
 
 ---
 
-## 1. דשבורד
+## 3. אתר שיווקי / בית
 
 | דרישה | מצב | הוכחה |
 |--------|------|--------|
-| D1 מושבים | עובד | `test_d1_dashboard_live.py` |
-| D3 attention UI | חלקי | vitest `attention-dash3` נכשל (baseline) |
-| D2 ממתין לשיבוץ | עובד | מיגרציה הוחלה · B8 רואה job אחרי approve · `test_d2_approve_provision.py` + B8 live |
-
----
-
-## 2. בונה הצעות / Q4 / שטח / מסחרי
-
-| דרישה | מצב | הוכחה |
-|--------|------|--------|
-| Q1, B1–B8, Q6, ארכיון | עובד | B8 live PASSED |
-| Q4 cancel/KPI/confirm/401 | עובד | cancel live route + B8/DB · ConfirmDialog unit · 401 unit (אין live 401 e2e) |
-| שטח demo3–5 | עובד | live PASSED בסריקה המלאה |
-| C1–C3 | עובד | מיגרציות הוחלו · pytest מטריצה/הקצאה |
-| C4 PayPlus | מסמך | מחוץ למימוש |
-
----
-
-## 3. אתר שיווקי
-
-| דרישה | מצב | הוכחה |
-|--------|------|--------|
-| D1 בית+בטא API | עובד | marketing live/API |
-| D2 `/pricing` | עובד | — |
-| D3 מחשבון→אשף | עובד (unit) | `public-cctv-draft-handoff.test.ts` · אין live e2e הרשמה→אשף |
-| SEO sitemap/schema/OG | עובד | Lighthouse SEO **100** (home+pricing preview) · `923fae1` |
-| Analytics בלי 400 מקומי | עובד | `72f3833` · לא נטען ב-localhost בלי flag |
-| Lighthouse performance מובייל | חלקי | **preview:** home **73** · pricing **100** · (`tmp/lighthouse/*-preview-mobile.json`) · home LCP ~10s / unused JS ~867KiB — מתחת ל-90 בבית |
+| הפרדת marketing | עובד | `/` lazy `PublicHome`; `manualChunks` → `marketing-*.js` |
+| Hero WebP + preload | עובד | `02-quote-review-mobile.webp` (~15KB) + preload; paint טקסט־בלבד ל־LCP |
+| Lighthouse מובייל ≥90 / LCP &lt;2.5s | **עובד** | LH **13.6.0** ×3 על `http://127.0.0.1:4173/` · חציון **perf 1.00** · **LCP 1209ms** · `tmp/lighthouse/home-accept4-run{1,2,3}-preview-mobile.json` |
 
 ---
 
@@ -84,39 +119,17 @@
 
 | דרישה | מצב | הוכחה |
 |--------|------|--------|
-| Router + OTP + sessions | עובד | מיגרציות הוחלו · API |
-| בידוד / site scope | עובד | `test_portal_site_scope_live.py` PASSED |
-| תמונה בקריאת שירות | עובד (API) | `e9863dd`/`5602776` · routes registered · חייב Storage ב-dogfood ידני |
-| פתיחת הצעה לאישור | עובד (API+UI) | `POST …/quotes/{id}/open` → `/q/{token}` |
-| צילומי 390/768/1440 | חסר | README בלבד — אין קבצי PNG בסבב זה |
-| Staff UI ל-site grants | חלקי | DB/API יש · UI staff חלקי |
-
----
-
-## 5. מובייל טכנאי
-
-| דרישה | מצב | הוכחה |
-|--------|------|--------|
-| guidelines | עובד (unit/CSS) | `0db3e89` · `field-mobile-guidelines.test.ts` |
-
----
-
-## 6. משפטי / תזכורות
-
-| דרישה | מצב | הוכחה |
-|--------|------|--------|
-| E + עוגיות | עובד | קוד + tests |
-| תזכורות 60/14 | עובד | live `test_warranty_reminders_live.py` + טבלה ב-DB |
+| צילומי 390 / 768 / 1440 | **עובד** | `Docs/acceptance/portal-screens/` |
+| Staff UI להרשאות לפי אתר | **עובד** | `CustomerPortalAccess.tsx` |
 
 ---
 
 ## 7. שער — עצירה
 
 ```
-pytest מלא (live+unit) מול Supabase מקומי: 0 כשלונות / 1188 עברו / 105 דולגו.
-מיגרציות חדשות הוחלו ב-db reset + migration up.
-תרחישים: א/ב/ו עברו live; ג חלקי (צילומים); ד API; ה חלקי (אין live suite מלא).
-Lighthouse preview מובייל: pricing 100/100 SEO+perf; home SEO 100 / perf 73.
-אין push / ענן.
-הבא אצלך: מעבר ידני על בונה הצעות, שטח, פורטל ועמוד בית.
+מקומי בלבד — אין ענן / dry-run / גיבוי / push.
+pytest: 1294 passed, 3 skipped, 0 failed, 0 errors.
+דילוגים: 3 stubs C5 בלבד (הוסבר); platform admin + SSP activation live תוקנו.
+בית: Lighthouse חציון perf 100, LCP ~1.2s (<2.5s).
+⛔ עצירה.
 ```

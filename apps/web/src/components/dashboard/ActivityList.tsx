@@ -19,7 +19,7 @@ function GettingStarted({ canCreateQuote = false }: { canCreateQuote?: boolean }
       ) : (
         <Link
           to="/app/quotes"
-          className="mt-4 inline-flex min-h-11 items-center text-sm font-medium text-action hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          className="mt-4 inline-flex min-h-11 items-center text-sm font-medium text-action-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
           {he.recentQuotesViewAll}
         </Link>

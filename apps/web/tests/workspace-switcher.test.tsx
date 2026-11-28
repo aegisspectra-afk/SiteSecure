@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkspaceSwitcher } from "../src/components/WorkspaceSwitcher";
 import { he } from "../src/i18n/he";
@@ -64,5 +64,19 @@ describe("WorkspaceSwitcher", () => {
     ];
     render(<WorkspaceSwitcher />);
     expect(screen.getByLabelText(he.workspaceSwitcherLabel)).toBeInTheDocument();
+  });
+
+  it("closes the list on Escape and returns focus to the trigger", () => {
+    state.memberships = [
+      { workspace_id: "ws-1", workspace_name: "Alpha", role_key: "owner", plan_key: "solo", features: [], permissions: [] },
+      { workspace_id: "ws-2", workspace_name: "Beta", role_key: "technician", plan_key: "business", features: [], permissions: [] },
+    ];
+    render(<WorkspaceSwitcher />);
+    const trigger = screen.getByRole("button", { name: he.workspaceSwitcherLabel });
+    fireEvent.click(trigger);
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    fireEvent.keyDown(screen.getAllByRole("option")[1], { key: "Escape" });
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
   });
 });

@@ -115,9 +115,16 @@ def test_seat_meters_read_catalog_not_hardcoded():
     assert meters["seats_operator"]["current"] == 1
     assert meters["seats_operator"]["limit"] == 1
     assert meters["seats_operator"]["at_limit"] is True
-    # Free: no field seats
+    # Free: field.technicians capability unavailable -> NOT unlimited
     assert meters["seats_field"]["limit"] == 0
-    assert meters["seats_field"]["unlimited"] is True  # 0 = unlimited in legacy meter; invite blocked by capability
+    assert meters["seats_field"]["unlimited"] is False
+    assert meters["seats_field"]["capability_unavailable"] is True
+    assert meters["seats_field"]["at_limit"] is True
+    assert meters["seats_field"]["remaining"] == 0
+    assert meters["max_members"]["current"] == 1
+    assert meters["max_members"]["limit"] == 1
+    assert meters["max_members"]["remaining"] == 0
+    assert meters["max_members"]["at_limit"] is True
 
     storage = storage_meter(plan_key="free", used_bytes=0)
     assert storage["key"] == "storage_gb"
@@ -130,6 +137,56 @@ def test_seat_meters_read_catalog_not_hardcoded():
     }
     assert combined["quota_quotes"]["current"] == 0
     assert combined["quota_quotes"]["limit"] == 10
+
+
+def test_seat_meters_respect_extra_seats_and_capabilities():
+    # Pro with 3 extra seats: included=2, total=5, field technicians still unavailable
+    pro = {
+        row["key"]: row
+        for row in seat_meters(plan_key="pro", occupied_roles=["owner", "sales"], extra_seats=3)
+    }
+    assert pro["max_members"]["included_limit"] == 2
+    assert pro["max_members"]["extra_seats"] == 3
+    assert pro["max_members"]["limit"] == 5
+    assert pro["max_members"]["remaining"] == 3
+    assert pro["max_members"]["at_limit"] is False
+    assert pro["seats_operator"]["limit"] == 5
+    assert pro["seats_field"]["unlimited"] is False
+    assert pro["seats_field"]["capability_unavailable"] is True
+
+    # Business with 2 extra seats: cap=7 shared across office and field
+    biz = {
+        row["key"]: row
+        for row in seat_meters(
+            plan_key="business",
+            occupied_roles=["owner", "technician", "sales"],
+            extra_seats=2,
+        )
+    }
+    assert biz["max_members"]["limit"] == 7
+    assert biz["max_members"]["remaining"] == 4
+    assert biz["seats_field"]["capability_enabled"] is True
+    assert biz["seats_field"]["unlimited"] is False
+    assert biz["seats_field"]["limit"] == 7
+    assert biz["seats_field"]["remaining"] == 4
+
+    # Free ignores extra seats even if set
+    free = {
+        row["key"]: row
+        for row in seat_meters(plan_key="free", occupied_roles=["owner"], extra_seats=10)
+    }
+    assert free["max_members"]["limit"] == 1
+    assert free["max_members"]["extra_seats"] == 0
+
+    # Enterprise is truly unlimited
+    ent = {
+        row["key"]: row
+        for row in seat_meters(plan_key="enterprise", occupied_roles=["owner", "technician"])
+    }
+    assert ent["max_members"]["unlimited"] is True
+    assert ent["seats_operator"]["unlimited"] is True
+    assert ent["seats_field"]["unlimited"] is True
+    assert ent["seats_field"]["capability_enabled"] is True
 
 
 def test_pro_storage_and_unlimited_quotes():

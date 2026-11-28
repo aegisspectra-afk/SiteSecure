@@ -21,9 +21,10 @@ import { useRef, useState, type ReactNode } from "react";
 import { he } from "../../i18n/he";
 import { can } from "../../lib/can";
 import { mapsSearchUrl } from "../../lib/address";
-import { planQuotaMessage } from "../../lib/plan-quota";
+import { planQuotaNotice, type PlanQuotaNotice } from "../../lib/plan-quota";
 import { useOnlineStatus } from "../../lib/use-online-status";
 import { useSession } from "../../lib/session";
+import { PlanQuotaAlert } from "../billing/PlanQuotaAlert";
 import { FieldActionSheet } from "./FieldActionSheet";
 import { JobAssignForm } from "../jobs/JobAssignForm";
 import { formatScheduleHe } from "../../lib/job-schedule";
@@ -85,6 +86,7 @@ export function FieldJob({ jobId }: { jobId: string }) {
 
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [quotaNotice, setQuotaNotice] = useState<PlanQuotaNotice | null>(null);
   const [completing, setCompleting] = useState(false);
   const [handoverUrl, setHandoverUrl] = useState<string | null>(null);
   const completeKeyRef = useRef<string | null>(null);
@@ -214,10 +216,15 @@ export function FieldJob({ jobId }: { jobId: string }) {
       await uploadJobFile(api, workspaceId!, jobId, file);
     },
     onSuccess: () => {
+      setQuotaNotice(null);
       void queryClient.invalidateQueries({ queryKey: ["job-docs", workspaceId, jobId] });
       if (fileRef.current) fileRef.current.value = "";
     },
-    onError: (err) => setError(planQuotaMessage(err) ?? (err instanceof Error ? err.message : he.sitesError)),
+    onError: (err) => {
+      const notice = planQuotaNotice(err, membership?.plan_key);
+      setQuotaNotice(notice);
+      setError(notice ? null : (err instanceof Error ? err.message : he.sitesError));
+    },
   });
 
   if (!workspaceId) return <ErrorState title={he.jobLoadError} />;
@@ -398,7 +405,7 @@ export function FieldJob({ jobId }: { jobId: string }) {
             ) : null}
           </header>
 
-          {error ? <p className="text-sm text-danger">{error}</p> : null}
+          <PlanQuotaAlert notice={quotaNotice} fallbackError={error} workspaceId={workspaceId} />
 
           {primaryAction && !completing ? (
             <div className="field-job-primary field-job-primary-cta" role="group" aria-label={he.fieldPrimaryAria}>

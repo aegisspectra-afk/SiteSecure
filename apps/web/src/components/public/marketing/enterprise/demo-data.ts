@@ -10,7 +10,7 @@ export const DEMO_KPIS = [
 export const DEMO_ACTIVITY = [
   { id: "a1", time: "09:42", text: "הצעה Q-1042 נשלחה ללקוח", tone: "ok" as const },
   { id: "a2", time: "09:18", text: "קריאת שירות #882 נפתחה — אתר רמת גן", tone: "warn" as const },
-  { id: "a3", time: "08:55", text: "טכנאי יוסי סיים התקנה — תיק מסירה נחתם", tone: "ok" as const },
+  { id: "a3", time: "08:55", text: "טכנאי יוסי סיים התקנה — מסמך מסירה נחתם", tone: "ok" as const },
   { id: "a4", time: "08:20", text: "ליד חדש מאתר — מצלמות לובי", tone: "info" as const },
   { id: "a5", time: "07:50", text: "שיבוץ טכנאי לעבודת התקנה P-221", tone: "info" as const },
   { id: "a6", time: "07:15", text: "קריאת שירות #871 נסגרה עם תיעוד", tone: "ok" as const },
@@ -63,8 +63,8 @@ export type ExplorerModule = {
 export const EXPLORER_MODULES: ExplorerModule[] = [
   {
     key: "crm",
-    title: "לידים וניהול פניות",
-    value: "קליטת לידים והמרה ללקוח בלי לאבד פרטים בין וואטסאפ לאקסל.",
+    title: "לידים ופניות",
+    value: "קליטת פניות ומעקב עד להמרה ללקוח.",
     capabilities: ["לידים עם מקור", "המרה ללקוח", "תזכורות מעקב", "היסטוריית פניות"],
     previewKind: "list",
     cta: { label: "התחילו בחינם", href: "/register" },
@@ -73,7 +73,7 @@ export const EXPLORER_MODULES: ExplorerModule[] = [
   {
     key: "customers",
     title: "לקוחות",
-    value: "כרטיס לקוח אחד עם אתרים, הצעות והיסטוריית שירות.",
+    value: "כרטיס לקוח עם אתרים, הצעות והיסטוריית שירות.",
     capabilities: ["כרטיס לקוח", "ריבוי אתרים", "אנשי קשר", "תיעוד פעילות"],
     previewKind: "table",
     cta: { label: "למחירון", href: "/pricing" },
@@ -82,10 +82,10 @@ export const EXPLORER_MODULES: ExplorerModule[] = [
   {
     key: "projects",
     title: "פרויקטים",
-    value: "מעקב אחרי פרויקטים מאושרים עד סיום התקנה ומסירה.",
+    value: "מעקב מפרויקט מאושר ועד סיום התקנה ומסירה.",
     capabilities: ["סטטוס פרויקט", "קישור להצעה", "צוות אחראי", "אבני דרך"],
     previewKind: "board",
-    cta: { label: "גלו את הפלטפורמה", href: "/product" },
+    cta: { label: "לעמוד המוצר", href: "/product" },
     status: "live",
   },
   {
@@ -100,7 +100,7 @@ export const EXPLORER_MODULES: ExplorerModule[] = [
   {
     key: "service",
     title: "קריאות שירות",
-    value: "מעקב אחרי תקלות ואחריות לפי אתר — בלי שיחות אבודות.",
+    value: "מעקב תקלות ואחריות לפי אתר.",
     capabilities: ["פתיחת קריאה", "עדיפות", "היסטוריית אתר", "סגירה עם תיעוד"],
     previewKind: "table",
     cta: { label: "דברו איתנו", href: "/contact" },
@@ -109,8 +109,8 @@ export const EXPLORER_MODULES: ExplorerModule[] = [
   {
     key: "quotations",
     title: "הצעות מחיר",
-    value: "אשף CCTV, חלופות לוועד בית ושליחה ללקוח בוואטסאפ.",
-    capabilities: ["אשף הנדסי", "חלופות", "PDF ממותג", "שיתוף ללקוח"],
+    value: "תכנון מצלמות, אפשרויות להצעה ושליחה ללקוח.",
+    capabilities: ["כלי תכנון מצלמות", "אפשרויות להצעה", "מסמך הצעה", "שיתוף ללקוח"],
     previewKind: "table",
     cta: { label: "מחשבון אחסון", href: "/tools/cctv-storage" },
     status: "live",
@@ -130,7 +130,7 @@ export const WORKFLOW_DETAIL = [
   {
     key: "lead",
     title: "ליד",
-    body: "קליטת פנייה ראשונית עם מקור ומעקב — בלי שיחה שנעלמת בוואטסאפ.",
+    body: "קליטת פנייה ראשונית עם מקור ומעקב.",
   },
   {
     key: "customer",
@@ -139,23 +139,23 @@ export const WORKFLOW_DETAIL = [
   },
   {
     key: "survey",
-    title: "סיור",
-    body: "תיעוד באתר: תמונות, הערות והנחות הנדסיות לסיור.",
+    title: "ביקור",
+    body: "תיעוד באתר: תמונות, הערות ותכנון ראשוני.",
   },
   {
     key: "quote",
     title: "הצעה",
-    body: "תמחור מקצועי עם אשף CCTV וחלופות ללקוח.",
+    body: "בניית הצעה עם תכנון מצלמות ואפשרויות ללקוח.",
   },
   {
     key: "approval",
     title: "אישור",
-    body: "הלקוח בוחר חלופה ומאשר — המערכת ממשיכה לפרויקט.",
+    body: "הלקוח בוחר אפשרות ומאשר — ממשיכים לפרויקט.",
   },
   {
     key: "project",
     title: "פרויקט",
-    body: "תכנון ביצוע, שיבוץ ואחריות על אבני דרך.",
+    body: "תכנון ביצוע, שיבוץ ואבני דרך.",
   },
   {
     key: "install",
@@ -165,7 +165,7 @@ export const WORKFLOW_DETAIL = [
   {
     key: "handover",
     title: "מסירה",
-    body: "תעודת מסירה וחתימת לקוח — תיק אתר מוכן.",
+    body: "מסמך מסירה וחתימת לקוח — תיק אתר מוכן.",
   },
   {
     key: "service",

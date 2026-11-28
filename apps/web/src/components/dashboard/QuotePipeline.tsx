@@ -3,6 +3,7 @@ import { cn } from "@site-secure/ui";
 import type { DashboardSummary } from "@site-secure/api-client";
 import { he } from "../../i18n/he";
 import { pipelineTabForStatus } from "../../lib/quote-workspace";
+import { DashEmpty, DashPanel, DashPanelHeader, dashLinkClass } from "./dash-ui";
 
 const FLOW = ["draft", "sent", "viewed", "approved"] as const;
 
@@ -14,15 +15,34 @@ function countFor(summary: DashboardSummary, status: (typeof FLOW)[number] | "re
   return summary.quotes_rejected;
 }
 
-const TONE: Record<(typeof FLOW)[number] | "rejected", string> = {
-  draft: "is-info",
-  sent: "is-action",
-  viewed: "is-action",
-  approved: "is-success",
-  rejected: "is-danger",
+const TONE_DOT: Record<(typeof FLOW)[number] | "rejected", string> = {
+  draft: "bg-fg-subtle",
+  sent: "bg-action",
+  viewed: "bg-action",
+  approved: "bg-success",
+  rejected: "bg-danger",
 };
 
-/** DASH-5 — quote lifecycle stations + commercial values. */
+const stationClass =
+  "flex min-h-[4.5rem] min-w-0 flex-col justify-between gap-1 rounded-[var(--radius-control)] bg-[color-mix(in_srgb,var(--color-fg)_4%,transparent)] px-3 py-2.5 text-fg no-underline";
+const stationLinkClass =
+  "transition-colors duration-[var(--duration-fast)] hover:bg-[color-mix(in_srgb,var(--color-fg)_7%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus";
+
+function StationBody({ status, label, count }: { status: keyof typeof TONE_DOT; label: string; count: number }) {
+  return (
+    <>
+      <span className="flex items-center gap-2 text-body-sm text-fg-muted" data-testid="pipeline-station-label">
+        <span className={cn("size-2 shrink-0 rounded-full", TONE_DOT[status])} aria-hidden />
+        <span className="truncate">{label}</span>
+      </span>
+      <bdi className={cn("text-h3 tabular-nums", count > 0 ? "text-fg" : "text-fg-subtle")} dir="ltr" data-testid="pipeline-station-count">
+        {count}
+      </bdi>
+    </>
+  );
+}
+
+/** Quote lifecycle stations. Open and approved values live once, in the overview balance. */
 export function QuotePipeline({
   summary,
   linked = true,
@@ -36,59 +56,43 @@ export function QuotePipeline({
   const empty = flowTotal === 0 && rejected === 0;
 
   return (
-    <section
-      className="ops-quote-pipeline is-dash5"
-      aria-labelledby="quote-pipeline-heading"
-      data-testid="quote-pipeline"
-    >
-      <div className="ops-section-head is-pipeline">
-        <h2 id="quote-pipeline-heading" className="ops-section-title is-secondary">
-          {he.quotePipelineTitle}
-        </h2>
-        {linked ? (
-          <Link to="/app/quotes" className="ops-section-link">
-            {he.quotePipelineAll}
-          </Link>
-        ) : null}
-      </div>
+    <DashPanel aria-labelledby="quote-pipeline-heading" data-testid="quote-pipeline">
+      <DashPanelHeader
+        title={he.quotePipelineTitle}
+        titleId="quote-pipeline-heading"
+        action={
+          linked ? (
+            <Link to="/app/quotes" className={dashLinkClass}>
+              {he.quotePipelineAll}
+            </Link>
+          ) : null
+        }
+      />
 
       {empty ? (
-        <p className="ops-quote-pipeline-empty">{he.dashboardEmptyQuotes}</p>
+        <DashEmpty title={he.dashboardEmptyQuotes} />
       ) : (
         <>
-          <ol className="ops-quote-pipeline-flow" aria-label={he.quotePipelineTitle}>
-            {FLOW.map((status, index) => {
+          <ol className="grid grid-cols-2 gap-2 @lg:grid-cols-4" aria-label={he.quotePipelineTitle}>
+            {FLOW.map((status) => {
               const count = countFor(summary, status);
               const tab = pipelineTabForStatus(status);
-              const active = count > 0;
-              const className = cn(
-                "ops-quote-pipeline-station",
-                TONE[status],
-                active ? "is-active" : "is-empty",
-              );
-              const body = (
-                <>
-                  <span className="ops-quote-pipeline-label">{he.quotePipelineStages[status]}</span>
-                  <span className="ops-quote-pipeline-count tabular-nums ltr-meta" dir="ltr">
-                    {count}
-                  </span>
-                </>
-              );
+              const body = <StationBody status={status} label={he.quotePipelineStages[status]} count={count} />;
               return (
-                <li key={status} className="ops-quote-pipeline-item">
-                  {index > 0 ? <span className="ops-quote-pipeline-sep" aria-hidden /> : null}
+                <li key={status} className="flex min-w-0 flex-col [&>*]:flex-1">
                   {linked && tab ? (
                     <Link
                       to="/app/quotes"
                       search={{ tab }}
-                      className={className}
+                      className={cn(stationClass, stationLinkClass)}
                       data-testid={`quote-pipeline-${status}`}
+                      data-active={count > 0 ? "true" : "false"}
                       aria-label={`${he.quotePipelineStages[status]}: ${count}`}
                     >
                       {body}
                     </Link>
                   ) : (
-                    <div className={className} data-testid={`quote-pipeline-${status}`}>
+                    <div className={stationClass} data-testid={`quote-pipeline-${status}`} data-active={count > 0 ? "true" : "false"}>
                       {body}
                     </div>
                   )}
@@ -97,8 +101,6 @@ export function QuotePipeline({
             })}
           </ol>
 
-          {/* Open and approved values live once, in the dashboard hero balance. */}
-
           {/* Rejected appears only when there are some. There is no hidden "0" placeholder:
               a bare number without its label was announced (and, unstyled, shown) on its own. */}
           {rejected > 0 ? (
@@ -106,29 +108,39 @@ export function QuotePipeline({
               <Link
                 to="/app/quotes"
                 search={{ tab: rejectedTab }}
-                className={cn("ops-quote-pipeline-station", TONE.rejected, "is-active")}
+                className={cn(
+                  "-mx-2 flex min-h-[var(--tap-target)] items-center justify-between gap-3 rounded-[var(--radius-control)] px-2 text-body-sm text-fg no-underline",
+                  stationLinkClass,
+                  "hover:bg-[color-mix(in_srgb,var(--color-fg)_6%,transparent)]",
+                )}
                 data-testid="quote-pipeline-rejected"
                 aria-label={`${he.quoteStatuses.rejected}: ${rejected}`}
               >
-                <span className="ops-quote-pipeline-label">{he.quoteStatuses.rejected}</span>
-                <span className="ops-quote-pipeline-count tabular-nums ltr-meta" dir="ltr">
-                  {rejected}
+                <span className="flex items-center gap-2 text-fg-muted" data-testid="pipeline-station-label">
+                  <span className={cn("size-2 shrink-0 rounded-full", TONE_DOT.rejected)} aria-hidden />
+                  {he.quoteStatuses.rejected}
                 </span>
+                <bdi className="font-semibold tabular-nums" dir="ltr" data-testid="pipeline-station-count">
+                  {rejected}
+                </bdi>
               </Link>
             ) : (
               <div
-                className={cn("ops-quote-pipeline-station", TONE.rejected, "is-active")}
+                className="flex min-h-[var(--tap-target)] items-center justify-between gap-3 text-body-sm text-fg"
                 data-testid="quote-pipeline-rejected"
               >
-                <span className="ops-quote-pipeline-label">{he.quoteStatuses.rejected}</span>
-                <span className="ops-quote-pipeline-count tabular-nums ltr-meta" dir="ltr">
-                  {rejected}
+                <span className="flex items-center gap-2 text-fg-muted" data-testid="pipeline-station-label">
+                  <span className={cn("size-2 shrink-0 rounded-full", TONE_DOT.rejected)} aria-hidden />
+                  {he.quoteStatuses.rejected}
                 </span>
+                <bdi className="font-semibold tabular-nums" dir="ltr" data-testid="pipeline-station-count">
+                  {rejected}
+                </bdi>
               </div>
             )
           ) : null}
         </>
       )}
-    </section>
+    </DashPanel>
   );
 }

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { DashboardCommandBalance, meaningfulSparkline } from "../src/components/dashboard/DashboardCommandBalance";
@@ -13,18 +13,24 @@ vi.mock("@tanstack/react-router", () => ({
     children,
     className,
     params,
+    ...rest
   }: {
     to: string;
     children: ReactNode;
     className?: string;
     params?: Record<string, string>;
+    [key: string]: unknown;
   }) => {
     let href = to;
     if (params) {
       for (const [key, value] of Object.entries(params)) href = href.replace(`$${key}`, value);
     }
     return (
-      <a href={href} className={className}>
+      <a
+        href={href}
+        className={className}
+        {...Object.fromEntries(Object.entries(rest).filter(([key]) => key.startsWith("data-")))}
+      >
         {children}
       </a>
     );
@@ -52,9 +58,13 @@ describe("tablet breakpoint coordination", () => {
       /@media \(min-width: 1280px\) \{\s*\.ops-sidebar \{\s*display: flex;\s*\}\s*\.ops-bottom-nav \{\s*display: none;/,
     );
     expect(styles).not.toMatch(/@media \(min-width: 1024px\) \{\s*\.ops-sidebar \{\s*display: flex;/);
-    expect(styles).toContain("container-name: dash-canvas");
-    expect(styles).toContain("@container dash-canvas (min-width: 64rem)");
-    expect(styles).toContain("@container dash-canvas (min-width: 72rem)");
+  });
+
+  it("pairs dashboard panels from the dashboard's own width, not the viewport", () => {
+    const dashboard = readFileSync(path.resolve(__dirname, "../src/components/dashboard/OpsDashboard.tsx"), "utf8");
+    expect(dashboard).toContain("@container");
+    expect(dashboard).toMatch(/@4xl:grid-cols-/);
+    expect(dashboard).not.toMatch(/\b(md|lg|xl):grid-cols-/);
   });
 });
 
@@ -76,7 +86,7 @@ describe("hero sparkline", () => {
         }}
       />,
     );
-    expect(container.querySelector(".ops-command-balance-spark")).toBeNull();
+    expect(container.querySelector("[data-testid='dash-balance-spark']")).toBeNull();
     expect(screen.getByText(/4,?800|4800/)).toBeTruthy();
   });
 
@@ -91,10 +101,9 @@ describe("hero sparkline", () => {
         }}
       />,
     );
-    const money = container.querySelector(".ops-command-balance-value .ss-dashboard-money");
+    const money = container.querySelector("[data-testid='dash-balance-value'] .ss-dashboard-money");
     expect(money?.textContent).toMatch(/מיליון/);
     expect(money?.getAttribute("title")).toMatch(/9,999,999/);
-    expect(container.querySelector(".ops-command-balance-meta-sep")).toBeNull();
     expect(container.textContent).toMatch(/11 הצעות פתוחות/);
     expect(container.textContent).not.toMatch(/·/);
   });
@@ -118,15 +127,13 @@ describe("recent quotes long titles", () => {
         ]}
       />,
     );
-    const row = document.querySelector(".ops-recent-row.is-dash5");
-    if (!row) throw new Error("missing recent quote row");
-    const number = row.querySelector(".ops-recent-number");
-    const titleEl = row.querySelector(".ops-recent-title");
-    const amount = row.querySelector(".ops-recent-amount");
-    expect(number?.textContent).toBe("Q-88081");
-    expect(titleEl?.textContent).toBe(title);
-    expect(titleEl?.className).not.toContain("truncate");
-    expect(amount?.textContent).toMatch(/12/);
-    expect(row.querySelector(".ops-recent-primary")?.className).not.toContain("truncate");
+    const row = screen.getByTestId("recent-quote-row");
+    const titleEl = within(row).getByTestId("recent-quote-title");
+    expect(within(row).getByTestId("recent-quote-number").textContent).toBe("Q-88081");
+    expect(titleEl.textContent).toBe(title);
+    expect(titleEl.className).not.toContain("truncate");
+    expect(titleEl.contains(within(row).getByTestId("recent-quote-number"))).toBe(false);
+    expect(within(row).getByTestId("recent-quote-amount").textContent).toMatch(/12/);
+    expect(within(row).getByTestId("recent-quote-primary").className).not.toContain("truncate");
   });
 });

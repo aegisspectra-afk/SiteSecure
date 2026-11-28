@@ -17,12 +17,34 @@ const KNOWN: Record<string, string> = {
   "user_banned": he.accountInactive,
 };
 
+/** Ordered: the first matching fragment wins. Raw provider text never reaches the UI. */
+const PATTERNS: readonly [RegExp, string][] = [
+  [/banned/i, he.accountInactive],
+  [/failed to fetch|networkerror|network request failed|load failed|fetch failed/i, he.authNetworkError],
+  [/email.*rate limit|over_email_send_rate_limit|only request this/i, he.emailRateLimited],
+  [/rate limit|too many requests|429/i, he.authTooManyAttempts],
+  [/(token|link).*(expired|invalid)|otp_expired|flow state/i, he.resetInvalid],
+  [/weak[_ ]password|password should contain|password is known/i, he.authWeakPassword],
+  [/signups? (not allowed|disabled)|signup is disabled/i, he.authSignupDisabled],
+  [/already (registered|exists)/i, he.userExists],
+  [/invalid.*email|email.*invalid/i, he.invalidEmail],
+];
+
 export function authErrorMessage(raw: string | undefined | null): string {
   if (!raw) return he.authGenericError;
   const mapped = KNOWN[raw];
   if (mapped) return mapped;
-  const lower = raw.toLowerCase();
-  if (lower.includes("banned") || lower.includes("user is banned")) return he.accountInactive;
   if (/[\u0590-\u05FF]/.test(raw)) return raw;
+  for (const [pattern, message] of PATTERNS) {
+    if (pattern.test(raw)) return message;
+  }
   return he.authGenericError;
+}
+
+/** Unit-code login errors come from our API: keep Hebrew server messages, never raw English. */
+export function unitLoginErrorMessage(err: unknown): string {
+  const raw = err instanceof Error ? err.message : "";
+  if (/[\u0590-\u05FF]/.test(raw)) return raw;
+  if (/failed to fetch|networkerror|load failed|fetch failed/i.test(raw)) return he.authNetworkError;
+  return he.sspUnitLoginInvalid;
 }

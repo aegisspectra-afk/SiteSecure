@@ -30,7 +30,7 @@ describe("More UX — current command center", () => {
       expect(work.has(path)).toBe(false);
     }
     expect(salesOpsManagePaths("owner")).not.toContain("/app/customers");
-    expect(salesOpsManagePaths("owner")).not.toContain("/app/tasks");
+    expect(salesOpsManagePaths("owner")).toContain("/app/tasks");
     expect(salesOpsManagePaths("owner")).not.toContain("/app/jobs");
     expect(salesOpsManagePaths("owner")).toContain("/app/analytics");
   });

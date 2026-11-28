@@ -146,7 +146,7 @@ External “Warmth & Approachability / generous spacing” directions: **REJECT*
 ## 11. Navigation
 
 - Desktop: existing AppShell / sidebar patterns.
-- **Mobile Bottom Nav is frozen** — do not redesign, relocate, or “improve” it in drive-by tasks.
+- **Mobile Bottom Nav is frozen** — do not redesign, relocate, or “improve” it in drive-by tasks. Structure is max **4 tabs** + "More" per `docs/design/mobile-guidelines.md` (enforced in `tests/foundation.test.tsx`).
 - Active route always indicated.
 - Do not obscure content under fixed chrome (padding compensation).
 - Marketing sites may use sticky top nav; product app does not adopt marketing nav patterns.
@@ -347,6 +347,8 @@ Useful **concepts** from the skill (not implementations):
 | Semantic states | success / warning / danger / action — keep current names |
 
 **Any actual token change requires a separate approved task.**
+
+**Approved token task:** Phase 1 Unified Design System — see `Docs/design/PHASE_1_DESIGN_SYSTEM.md`. It added (additively) the type scale (`text-display…text-label`), `shadow-subtle/elevated/modal`, motion (`--duration-*`, `ease-standard`), `--tap-target`, `--focus-ring`, navy ramp and semantic aliases (`surface`, `surface-elevated`, `border-subtle`, `*-subtle`). New UI must use these utilities instead of ad-hoc `text-[13px]` / custom shadows. Approved decisions: one product blue `#0b6bcb` (marketing included), radius 8px controls / 12px panels (the 3px `.ops-shell` geometry is retired), desktop `text-body` 15px, dark mode = brand navy (`#0b1220` canvas; graphite retired).
 
 ---
 

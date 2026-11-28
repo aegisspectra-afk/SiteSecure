@@ -37,7 +37,11 @@ LOCAL_PYTEST_USERS: list[tuple[str, str | None]] = [
     # Stable UUIDs — test_tenant_isolation._ensure_member inserts by user_id
     ("ss.phase3.viewer@sitesecure.test", "b3ff2e4c-0c7a-41f7-9264-70c8784909c2"),
     ("ss.phase3.tech@sitesecure.test", "0242ad20-9a63-4b92-b571-be46cbc9c391"),
+    # Platform admin for test_platform_admin_live (flag set after create)
+    ("ss.phase3.platform.admin@sitesecure.test", "a1111111-1111-4111-8111-111111111111"),
 ]
+
+PLATFORM_ADMIN_EMAIL = "ss.phase3.platform.admin@sitesecure.test"
 
 
 def _die(msg: str) -> None:
@@ -98,22 +102,53 @@ def _svc_headers(service: str) -> dict[str, str]:
     }
 
 
-def _find_user_id(client: httpx.Client, base: str, headers: dict[str, str], email: str) -> str | None:
-    filt = quote(f"email.eq.{email}", safe="")
-    res = client.get(
-        f"{base}/auth/v1/admin/users",
-        headers=headers,
-        params={"filter": filt, "per_page": "5"},
+def _find_user_id_via_db(email: str) -> str | None:
+    """Fallback when GoTrue admin list is broken (500) but auth.users still has the row."""
+    db_url = (
+        os.environ.get("SITESECURE_ISOLATED_DB_URL")
+        or os.environ.get("DATABASE_URL")
+        or "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
     )
-    if res.status_code != 200:
+    host = (urlparse(db_url).hostname or "").lower()
+    if host not in {"127.0.0.1", "localhost"}:
         return None
-    users = (res.json() or {}).get("users") or []
-    for row in users:
-        if (row.get("email") or "").lower() == email.lower():
-            uid = row.get("id")
-            if uid:
-                return str(uid)
-    return None
+    try:
+        import psycopg
+    except ImportError:
+        return None
+    try:
+        with psycopg.connect(db_url) as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "select id::text from auth.users where lower(email) = lower(%s) limit 1",
+                    (email,),
+                )
+                row = cur.fetchone()
+                return str(row[0]) if row and row[0] else None
+    except Exception:
+        return None
+
+
+def _find_user_id(client: httpx.Client, base: str, headers: dict[str, str], email: str) -> str | None:
+    needle = email.lower()
+    # Prefer filter; fall back to paginated scan (GoTrue filter can miss after partial creates).
+    filt = quote(f"email.eq.{email}", safe="")
+    attempts: list[dict[str, str]] = [
+        {"filter": filt, "per_page": "50"},
+        {"per_page": "200", "page": "1"},
+        {"per_page": "200", "page": "2"},
+    ]
+    for params in attempts:
+        res = client.get(f"{base}/auth/v1/admin/users", headers=headers, params=params)
+        if res.status_code != 200:
+            continue
+        users = (res.json() or {}).get("users") or []
+        for row in users:
+            if (row.get("email") or "").lower() == needle:
+                uid = row.get("id")
+                if uid:
+                    return str(uid)
+    return _find_user_id_via_db(email)
 
 
 def _patch_user(
@@ -185,6 +220,28 @@ def _verify_password_grant(base: str, anon: str, email: str, password: str) -> N
         _die(f"password grant check failed for {email}: {res.status_code} {res.text[:200]}")
 
 
+def _ensure_platform_admin_flag(client: httpx.Client, base: str, headers: dict[str, str], user_id: str) -> None:
+    """Mark seeded platform admin on profiles (RPC or direct patch)."""
+    rpc = client.post(
+        f"{base}/rest/v1/rpc/grant_platform_admin",
+        headers=headers,
+        json={"p_user_id": user_id},
+    )
+    if rpc.status_code in {200, 204}:
+        return
+    patched = client.patch(
+        f"{base}/rest/v1/profiles",
+        headers={**headers, "Prefer": "return=minimal"},
+        params={"id": f"eq.{user_id}"},
+        json={"is_platform_admin": True},
+    )
+    if patched.status_code not in {200, 204}:
+        _die(
+            f"failed to flag platform admin {user_id}: "
+            f"rpc={rpc.status_code} {rpc.text[:160]} patch={patched.status_code} {patched.text[:160]}"
+        )
+
+
 def main() -> None:
     base, service = _resolve_config()
     anon = os.environ.get("SUPABASE_ANON_KEY") or _status_env().get("ANON_KEY") or ""
@@ -194,6 +251,8 @@ def main() -> None:
         for email, fixed_id in LOCAL_PYTEST_USERS:
             uid = _ensure_user(client, base, headers, email, PASSWORD, fixed_id)
             _verify_password_grant(base, anon, email, PASSWORD)
+            if email == PLATFORM_ADMIN_EMAIL:
+                _ensure_platform_admin_flag(client, base, headers, uid)
             created.append({"email": email, "id": uid})
     print(json.dumps({"ok": True, "users": created}, indent=2))
 

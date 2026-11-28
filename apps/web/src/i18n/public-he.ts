@@ -247,11 +247,11 @@ export const pubHe: PublicMessages = {
   frictionNote: "ההשוואה מתייחסת לרשומות SITE SECURE. SSP ו־FLEET נשארים מודולים נפרדים, בלי סנכרון אוטומטי.",
   frictionBefore: ["WhatsApp", "Excel", "קבצי PDF", "שיחות טלפון", "כוננים משותפים"],
   frictionAfter: ["רשומת לקוח אחת", "תיק אתר אחד", "היסטוריית הצעות אחת", "פרויקט אחד", "רשומת ציוד מותקן אחת"],
-  securityIndex: "06 — אבטחה ואמון",
+  securityIndex: "06 — אבטחת מידע",
   securityTitleA: "הרשאות, בידוד",
   securityTitleB: "והגנה על מידע.",
   securitySub:
-    "בקרות שמיושמות כבר בסביבת העבודה. אין כאן טענה לתקן או הסמכה חיצונית. הפירוט בעמוד האבטחה.",
+    "בקרות שמיושמות בסביבת העבודה. אין כאן טענה לתקן או הסמכה חיצונית. הפירוט בעמוד האבטחה.",
   securityPillars: [
     { title: "הרשאות לפי תפקיד", body: "גישה לפי תפקיד והרשאות מודול, כולל שער כניסה נפרד לכל מוצר זכאי." },
     { title: "בידוד סביבות עבודה", body: "כל חברה פועלת בתוך גבול תפעולי משלה." },
@@ -263,13 +263,13 @@ export const pubHe: PublicMessages = {
   securityCta: "לעמוד האבטחה",
   contactIndex: "יצירת קשר",
   contactTitle: "דברו איתנו.",
-  contactBody: "לשאלות על הפלטפורמה, Early Access או סביבת עבודה קיימת.",
+  contactBody: "לשאלות על המערכת או על סביבת עבודה קיימת.",
   contactEmail: "info@aegisspectra.co.il",
   contactEmailLabel: "אימייל",
-  pilotTitle: "מוכנים לפתוח סביבת עבודה.",
+  pilotTitle: "רוצים להכיר את המערכת?",
   pilotBody:
-    "Aegis Spectra פותחת Early Access לחברות שרוצות את SITE SECURE — ובסביבות זכאיות גם SSP ו־FLEET — במקום אחד.",
-  footerTag: "מערכת אחת לניהול.\nכלים ייעודיים לכל תחום.",
+    "אפשר להתחיל עם SITE SECURE — ובסביבות זכאיות גם SSP ו־FLEET.",
+  footerTag: "ניהול חברות התקנה ומערכות אבטחה.",
   footerCopyright: "© 2026 Aegis Spectra",
 };
 

@@ -96,7 +96,7 @@ export function HeaderPopover({
       <button
         ref={triggerRef}
         type="button"
-        className="inline-flex min-h-11 items-center rounded-[var(--radius-control)] px-2 hover:bg-bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:px-3"
+        className="inline-flex min-h-[var(--tap-target)] min-w-[var(--tap-target)] items-center justify-center rounded-[var(--radius-control)] px-2 hover:bg-[color-mix(in_srgb,var(--color-fg)_6%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:px-3"
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-controls={open ? menuId : undefined}

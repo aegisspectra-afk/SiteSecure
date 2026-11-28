@@ -105,7 +105,7 @@ function StepTwoFlow() {
     <ol className="landing-how-flow mt-4">
       <li>הודעת וואטסאפ עם קישור להצעה</li>
       <li>עמוד הצעה ללקוח</li>
-      <li>בחירת חלופה (בסיסי / מומלץ / מתקדם)</li>
+      <li>בחירת אפשרות (בסיסי / מומלץ / מתקדם)</li>
     </ol>
   );
 }
@@ -116,7 +116,7 @@ function StepTwoDevice() {
       <div className="landing-how-step2-wa">
         <p className="landing-how-step2-wa-label">וואטסאפ</p>
         <div className="landing-how-step2-bubble">
-          שלום, ההצעה לסיור המצלמות מוכנה לצפייה:
+          שלום, ההצעה לביקור המצלמות מוכנה לצפייה:
           <a href="#how">site-secure.app/q/…</a>
         </div>
       </div>

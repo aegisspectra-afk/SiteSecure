@@ -1,14 +1,69 @@
+import type { OnboardingDraft, WorkspaceOnboardingMetadata } from "@site-secure/api-client";
+
 const STORAGE_KEY = "ss-solo-onboarding";
 
-export const SOLO_ONBOARDING_STEPS = [
-  { id: "business_vat", label: "onboardingStepBusinessVat" },
-  { id: "payment_terms", label: "onboardingStepPaymentTerms" },
-  { id: "catalog", label: "onboardingStepCatalog" },
-  { id: "first_customer", label: "onboardingStepFirstCustomer" },
-  { id: "first_quote", label: "onboardingStepFirstQuote" },
+export const CONSOLIDATED_ONBOARDING_STEPS = [
+  { id: "personalize", label: "onboardingStepPersonalize" },
+  { id: "start_working", label: "onboardingStepStartWorking" },
 ] as const;
 
-export type SoloOnboardingStepId = (typeof SOLO_ONBOARDING_STEPS)[number]["id"];
+export type ConsolidatedOnboardingStepId =
+  (typeof CONSOLIDATED_ONBOARDING_STEPS)[number]["id"];
+
+export const SOLO_ONBOARDING_STEPS = CONSOLIDATED_ONBOARDING_STEPS;
+
+export type SoloOnboardingStepId = ConsolidatedOnboardingStepId;
+
+const STEP_IDS: readonly SoloOnboardingStepId[] = CONSOLIDATED_ONBOARDING_STEPS.map((s) => s.id);
+
+export function isSoloOnboardingStepId(value: unknown): value is SoloOnboardingStepId {
+  return typeof value === "string" && (STEP_IDS as readonly string[]).includes(value);
+}
+
+export function previousSoloOnboardingStep(step: SoloOnboardingStepId): SoloOnboardingStepId | null {
+  const idx = STEP_IDS.indexOf(step);
+  if (idx <= 0) return null;
+  return STEP_IDS[idx - 1] ?? null;
+}
+
+export function nextSoloOnboardingStep(step: SoloOnboardingStepId): SoloOnboardingStepId | null {
+  const idx = STEP_IDS.indexOf(step);
+  if (idx < 0 || idx >= STEP_IDS.length - 1) return null;
+  return STEP_IDS[idx + 1] ?? null;
+}
+
+function mapRawStepToConsolidated(raw: unknown): SoloOnboardingStepId | null {
+  if (typeof raw !== "string") return null;
+  if (raw === "personalize" || raw === "business_vat" || raw === "payment_terms" || raw === "catalog") {
+    return "personalize";
+  }
+  if (raw === "start_working" || raw === "first_customer" || raw === "first_quote") {
+    return "start_working";
+  }
+  return null;
+}
+
+export function resolveInitialSoloOnboardingStep(
+  metadata?: WorkspaceOnboardingMetadata | null,
+  draft?: OnboardingDraft | null,
+): SoloOnboardingStepId {
+  const metaPrefStep = mapRawStepToConsolidated(metadata?.preferences?.ui_step);
+  if (metaPrefStep) return metaPrefStep;
+  const metaStep = mapRawStepToConsolidated(metadata?.step);
+  if (metaStep) return metaStep;
+  const draftPrefStep = mapRawStepToConsolidated(draft?.preferences?.ui_step);
+  if (draftPrefStep) return draftPrefStep;
+  const draftStep = mapRawStepToConsolidated(draft?.step);
+  if (draftStep) return draftStep;
+  return "personalize";
+}
+
+/** Map consolidated UI step onto the backend-accepted step allowlist. */
+export function toWireOnboardingStep(
+  step: SoloOnboardingStepId,
+): "business_vat" | "first_customer" {
+  return step === "start_working" ? "first_customer" : "business_vat";
+}
 
 /**
  * Payment terms are the owner's own wording (the product does not supply legal text).
@@ -19,6 +74,10 @@ export function paymentTermsReady(raw: string): boolean {
   return text.length > 0 && !/[[\]]/.test(text);
 }
 
+/**
+ * Legacy fallback helpers kept for backward-compatibility with existing helpers/tests;
+ * primary persistence is server-side via `profiles.onboarding_draft` and `workspaces.onboarding_metadata`.
+ */
 export function markSoloOnboarding(workspaceId: string): void {
   try {
     sessionStorage.setItem(STORAGE_KEY, workspaceId);

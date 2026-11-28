@@ -1,7 +1,10 @@
 import type { QuoteAlternativeOut } from "@site-secure/api-client";
 import { Button } from "@site-secure/ui";
+import { useState } from "react";
 import { he } from "../../../i18n/he";
+import { trackMarketingEvent } from "../../../lib/marketing-analytics";
 import { formatMoney } from "../../../lib/quotes";
+import { BillingUpgradeDialog } from "../../billing/BillingUpgradeDialog";
 
 export function QuoteAlternativesBar({
   currency,
@@ -15,6 +18,8 @@ export function QuoteAlternativesBar({
   onGenerateCctv,
   onSelect,
   onMarkRecommended,
+  alternativesUpgradeLocked = false,
+  workspaceId,
 }: {
   currency: string;
   alternatives: QuoteAlternativeOut[];
@@ -27,9 +32,51 @@ export function QuoteAlternativesBar({
   onGenerateCctv?: () => void;
   onSelect: (alternativeId: string) => void;
   onMarkRecommended?: (alternativeId: string) => void;
+  alternativesUpgradeLocked?: boolean;
+  workspaceId?: string;
 }) {
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+
   if (!alternatives.length) {
     if (!canEdit) return null;
+    if (alternativesUpgradeLocked) {
+      return (
+        <>
+          <div className="cpq-alternatives-bar">
+            <div className="min-w-0 flex-1">
+              <p className="text-sm font-semibold text-fg">{he.quoteAlternativesTitle}</p>
+              <p className="text-xs text-fg-muted">
+                הצגת חלופות מחיר ללקוח (בסיסי / מומלץ / מתקדם) זמינה במסלול Pro ומאפשרת ללקוח לבחור רמה שמתאימה לו.
+              </p>
+            </div>
+            {workspaceId ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  trackMarketingEvent("upgrade_cta_clicked", {
+                    source: "quote_alternatives",
+                    required_plan: "pro",
+                  });
+                  setUpgradeOpen(true);
+                }}
+              >
+                פרטים על מסלול Pro
+              </Button>
+            ) : null}
+          </div>
+          {upgradeOpen && workspaceId ? (
+            <BillingUpgradeDialog
+              workspaceId={workspaceId}
+              open={upgradeOpen}
+              onClose={() => setUpgradeOpen(false)}
+              defaultTargetPlan="pro"
+              reasonMessage="אפשרויות השוואה ללקוח בהצעת מחיר זמינות במסלול Pro ומעלה."
+            />
+          ) : null}
+        </>
+      );
+    }
     return (
       <div className="cpq-alternatives-bar">
         <div className="min-w-0 flex-1">

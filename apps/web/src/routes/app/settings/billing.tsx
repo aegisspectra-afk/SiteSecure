@@ -89,6 +89,17 @@ function BillingSettingsBody() {
         workspaceId={workspaceId}
         open={upgradeOpen && canBilling}
         onClose={() => setUpgradeOpen(false)}
+        defaultTargetPlan={
+          membership?.onboarding_metadata?.intended_plan_key &&
+          membership.onboarding_metadata.intended_plan_key !== planKey
+            ? membership.onboarding_metadata.intended_plan_key
+            : planKey === "pro"
+              ? "business"
+              : planKey === "business"
+                ? "enterprise"
+                : "pro"
+        }
+        defaultExtraSeats={membership?.onboarding_metadata?.intended_extra_seats ?? 0}
       />
     </div>
   );

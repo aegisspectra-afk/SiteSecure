@@ -1,4 +1,4 @@
-import { Button, ErrorState } from "@site-secure/ui";
+import { Button, Card, ErrorState } from "@site-secure/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Navigate, createFileRoute } from "@tanstack/react-router";
 import { ObserveDashboard, OpsDashboard } from "../../components/dashboard/OpsDashboard";
@@ -103,14 +103,18 @@ function DashboardBody({
   if (query.isLoading) return <DashboardSkeleton />;
   if (query.isError || !query.data) {
     return (
-      <ErrorState
-        title={he.dashboardError}
-        action={
-          <Button variant="secondary" onClick={() => void query.refetch()}>
-            {he.retry}
-          </Button>
-        }
-      />
+      <div className="mx-auto w-full max-w-[90rem]" role="alert" data-testid="dashboard-error">
+        <Card className="p-0">
+          <ErrorState
+            title={he.dashboardError}
+            action={
+              <Button variant="secondary" loading={query.isFetching} onClick={() => void query.refetch()}>
+                {he.retry}
+              </Button>
+            }
+          />
+        </Card>
+      </div>
     );
   }
 

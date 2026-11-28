@@ -15,13 +15,14 @@ import { Link } from "@tanstack/react-router";
 import { useId, useMemo, useState } from "react";
 import { ssPricingFaq } from "../../../../i18n/site-secure-marketing-he";
 import { trackMarketingEvent } from "../../../../lib/marketing-analytics";
+import { saveSignupIntent } from "../../../../lib/signup-intent";
 import { MARKETING_ROUTES } from "./marketing-routes";
 
 type BizType = "technician" | "installation" | "security" | "enterprise";
 type NeedKey = "alternatives" | "technicians" | "scheduling" | "checklists" | "custom_integrations";
 
 const NEED_OPTIONS: { key: NeedKey; label: string }[] = [
-  { key: "alternatives", label: "חלופות הצעה לוועד בית" },
+  { key: "alternatives", label: "אפשרויות להצעה" },
   { key: "technicians", label: "ניהול טכנאים בשטח" },
   { key: "scheduling", label: "שיבוץ עבודות" },
   { key: "checklists", label: "צ׳קליסט וחתימה" },
@@ -48,19 +49,37 @@ function monthlyPrice(plan: CatalogPlan): string {
 }
 
 function monthlyPriceCaption(plan: CatalogPlan): string {
-  if (plan.commercial?.custom_pricing) return "תמחור בהתאמה";
+  if (plan.commercial?.custom_pricing) return "תמחור בהתאמה לארגון";
   const display = planDisplayBaseIls(plan);
   const regular = planRegularBaseIls(plan);
+  if (display === 0) {
+    return "ללא עלות · להתחיל ולבדוק את המערכת";
+  }
   if (
     display != null &&
     regular != null &&
     display < regular &&
     billingPublic().pro_launch_active
   ) {
-    return `חוסכים ₪${regular - display} בחודש · נעלו את מחיר ההשקה`;
+    return `לחודש לפני מע״מ · מחיר השקה (מחיר רגיל ${formatIls(regular)})`;
   }
   return "לחודש לפני מע״מ";
 }
+
+function dailyEquivalentCaption(plan: CatalogPlan): string | null {
+  if (plan.commercial?.custom_pricing) return null;
+  const display = planDisplayBaseIls(plan);
+  if (display == null || display <= 0) return null;
+  const dailyApprox = Math.max(1, Math.round((display / 30) * 10) / 10).toFixed(1);
+  return `כ־₪${dailyApprox} ליום · חיוב חודשי בלבד`;
+}
+
+const PLAN_FRAMING: Record<string, string> = {
+  free: "להתחיל ולהכיר את SITE SECURE",
+  pro: "לנהל עסק מקצועי מהמשרד ועד להצעה",
+  business: "לנהל צוות טכנאים, שיבוץ ושטח",
+  enterprise: "לארגונים גדולים ולדרישות מותאמות",
+};
 
 function hasFeature(plan: CatalogPlan, feature: string): boolean {
   return (plan.features ?? []).includes(feature);
@@ -161,7 +180,7 @@ function featureCategories(plan: CatalogPlan): { label: string; detail: string }
     },
     {
       label: "הצעות מחיר",
-      detail: `${comparisonCell(plan, "quota_display")}${hasCap(plan, "quotes.alternatives") ? " · כולל חלופות לוועד בית" : ""}`,
+      detail: `${comparisonCell(plan, "quota_display")}${hasCap(plan, "quotes.alternatives") ? " · כולל אפשרויות להצעה" : ""}`,
     },
     {
       label: "פרויקטים",
@@ -250,18 +269,27 @@ function buildCompareRows(): CompareRow[] {
   ];
 }
 
-function rememberPreferredPlan(planKey: string) {
-  try {
-    sessionStorage.setItem("ss_preferred_plan", planKey);
-  } catch {
-    /* ignore quota / private mode */
-  }
+function rememberPreferredPlan(planKey: string, extraSeats = 0) {
+  const sourcePath = typeof window !== "undefined" ? window.location.pathname : "/pricing";
+  saveSignupIntent({
+    plan_key: planKey,
+    extra_seats: extraSeats,
+    source_path: sourcePath,
+  });
 }
 
-function PlanCta({ plan, from }: { plan: CatalogPlan; from: string }) {
+function PlanCta({
+  plan,
+  from,
+  extraSeats = 0,
+}: {
+  plan: CatalogPlan;
+  from: string;
+  extraSeats?: number;
+}) {
   const cta =
     plan.commercial?.cta_he ??
-    (plan.key === "enterprise" ? "דברו איתנו" : plan.key === "free" ? "התחילו עכשיו" : "שדרגו");
+    (plan.key === "enterprise" ? "דברו איתנו" : plan.key === "free" ? "התחילו עכשיו" : "מעבר למסלול");
   if (plan.key === "enterprise") {
     return (
       <Link
@@ -269,7 +297,7 @@ function PlanCta({ plan, from }: { plan: CatalogPlan; from: string }) {
         search={{ topic: "enterprise" }}
         className="mkt-btn mkt-btn-primary"
         onClick={() => {
-          rememberPreferredPlan(plan.key);
+          rememberPreferredPlan(plan.key, 0);
           trackMarketingEvent("demo_start", { from, plan: plan.key });
         }}
       >
@@ -277,13 +305,14 @@ function PlanCta({ plan, from }: { plan: CatalogPlan; from: string }) {
       </Link>
     );
   }
+  const validExtras = planAllowsExtraSeats(plan) && extraSeats > 0 ? Math.floor(extraSeats) : 0;
   return (
     <Link
       to={MARKETING_ROUTES.register}
-      search={{ plan: plan.key }}
+      search={validExtras > 0 ? { plan: plan.key, seats: validExtras } : { plan: plan.key }}
       className="mkt-btn mkt-btn-primary"
       onClick={() => {
-        rememberPreferredPlan(plan.key);
+        rememberPreferredPlan(plan.key, validExtras);
         trackMarketingEvent("signup_start", { from, plan: plan.key });
       }}
     >
@@ -292,18 +321,27 @@ function PlanCta({ plan, from }: { plan: CatalogPlan; from: string }) {
   );
 }
 
-function SeatCalculator({ plan }: { plan: CatalogPlan }) {
+function SeatCalculator({
+  plan,
+  extraSeats,
+  onExtraSeatsChange,
+}: {
+  plan: CatalogPlan;
+  extraSeats?: number;
+  onExtraSeatsChange?: (extras: number) => void;
+}) {
   const included = plan.limits?.max_members ?? 0;
   const base = planDisplayBaseIls(plan) ?? 0;
   const tiers = billingPublic().extra_seat_tiers;
-  const [users, setUsers] = useState(Math.max(included, included + 2));
+  const [internalUsers, setInternalUsers] = useState(included);
 
   if (!planAllowsExtraSeats(plan) || included <= 0) return null;
 
-  const extraSeats = Math.max(0, users - included);
-  const unit = extraSeatUnitPrice(extraSeats);
-  const extraCost = extraSeatsTotalIls(extraSeats);
-  const total = monthlyTotalIls({ plan, extraSeats }) ?? base + extraCost;
+  const users = extraSeats !== undefined ? included + Math.max(0, extraSeats) : internalUsers;
+  const resolvedExtraSeats = Math.max(0, users - included);
+  const unit = extraSeatUnitPrice(resolvedExtraSeats);
+  const extraCost = extraSeatsTotalIls(resolvedExtraSeats);
+  const total = monthlyTotalIls({ plan, extraSeats: resolvedExtraSeats }) ?? base + extraCost;
 
   return (
     <div className="mkt-ip-calc">
@@ -335,7 +373,11 @@ function SeatCalculator({ plan }: { plan: CatalogPlan }) {
           max={included + 20}
           step={1}
           value={users}
-          onChange={(e) => setUsers(Number(e.target.value))}
+          onChange={(e) => {
+            const nextUsers = Number(e.target.value);
+            setInternalUsers(nextUsers);
+            onExtraSeatsChange?.(Math.max(0, nextUsers - included));
+          }}
           aria-valuemin={included}
           aria-valuemax={included + 20}
           aria-valuenow={users}
@@ -348,8 +390,8 @@ function SeatCalculator({ plan }: { plan: CatalogPlan }) {
         </div>
         <div>
           <dt>
-            נוספים ({extraSeats}
-            {extraSeats > 0 ? ` × ${formatIls(unit)}` : ""})
+            נוספים ({resolvedExtraSeats}
+            {resolvedExtraSeats > 0 ? ` × ${formatIls(unit)}` : ""})
           </dt>
           <dd>{formatIls(extraCost)}</dd>
         </div>
@@ -380,7 +422,7 @@ function PlanFinder({
 
   return (
     <div className="mkt-ip-finder mkt-card">
-      <p className="mkt-kicker">מאתר מסלול</p>
+      <p className="mkt-kicker">בחירת מסלול</p>
       <h3 className="m-0 text-xl font-semibold">איזה מסלול מתאים לכם?</h3>
       <p className="mt-2 text-sm leading-7 text-[var(--mkt-muted)]">
         בחרו גודל צוות ויכולות — נציג את המסלול שמתאים. לצרכים רחבים יותר נציע Enterprise.
@@ -434,7 +476,7 @@ function PlanFinder({
       </fieldset>
 
       <div className="mkt-advisor-result" aria-live="polite">
-        <p className="m-0 text-sm text-[var(--mkt-muted)]">מסלול מומלץ</p>
+        <p className="m-0 text-sm text-[var(--mkt-muted)]">המסלול המתאים</p>
         <p className="m-0 mt-1 text-2xl font-bold">{result.plan.label_he}</p>
         <p className="m-0 mt-1 text-xl">{monthlyPrice(result.plan)}</p>
         <p className="m-0 mt-1 text-xs text-[var(--mkt-muted)]">{monthlyPriceCaption(result.plan)}</p>
@@ -476,36 +518,72 @@ export function InteractivePricingExperience({
   showTitle?: boolean;
 }) {
   const plans = catalogPlansOrdered();
+  const primaryPlans = plans.filter((p) => p.key !== "enterprise");
+  const enterprisePlan = plans.find((p) => p.key === "enterprise");
   const billing = billingPublic();
   const baseId = useId();
-  const [selected, setSelected] = useState(plans[0]?.key ?? "free");
+  const [segment, setSegment] = useState<"small_business" | "field_team">("small_business");
+  const emphasizedPlanKey = segment === "field_team" ? "business" : "pro";
+  const [selected, setSelected] = useState("pro");
+  const [extraSeatsByPlan, setExtraSeatsByPlan] = useState<Record<string, number>>({});
   const [expanded, setExpanded] = useState<string | null>(null);
   const [compareOpen, setCompareOpen] = useState(!compact);
   const compareRows = useMemo(() => buildCompareRows(), []);
   const active = plans.find((p) => p.key === selected) ?? plans[0];
+  const activeExtraSeats = active ? (extraSeatsByPlan[active.key] ?? 0) : 0;
 
   return (
     <div className={`mkt-ip${compact ? " is-compact" : ""}`}>
       {showTitle ? (
         <header className="mkt-ip-header">
-          <h2 className="mkt-h2">תמחור שקוף. שליטה מלאה.</h2>
+          <h2 className="mkt-h2">תמחור שקוף לעסק שלך</h2>
           <p className="mkt-lede">
-            בחרו את המסלול שמתאים לגודל העסק שלכם והרחיבו משתמשים במדרגות ברורות — בלי חיוב שנתי.
+            בחרו בין מסלול התחלתי חינמי, מסלול לניהול משרד ומכירות, או מסלול לצוות טכנאים בשטח. משתמשים נוספים
+            במדרגות ברורות — חיוב חודשי בלבד.
           </p>
-          <p className="mt-2 m-0 text-sm text-[var(--mkt-muted)]">{billing.vat_note_he} מוצג מחיר חודשי בלבד.</p>
+          <p className="mt-2 m-0 text-sm text-[var(--mkt-muted)]">
+            {billing.vat_note_he} ללא חיוב מקוון כרגע — מתחילים בחינם ומתאמים שדרוג מול הצוות רק כשצריך.
+          </p>
+          <div className="mkt-ip-segment" role="group" aria-label="סינון התאמה לפי גודל פעילות">
+            <button
+              type="button"
+              className={`mkt-ip-segment-btn${segment === "small_business" ? " is-active" : ""}`}
+              aria-pressed={segment === "small_business"}
+              onClick={() => {
+                setSegment("small_business");
+                setSelected("pro");
+              }}
+            >
+              עצמאי או עסק קטן (1–2 משתמשים)
+            </button>
+            <button
+              type="button"
+              className={`mkt-ip-segment-btn${segment === "field_team" ? " is-active" : ""}`}
+              aria-pressed={segment === "field_team"}
+              onClick={() => {
+                setSegment("field_team");
+                setSelected("business");
+              }}
+            >
+              חברה עם צוות טכנאים בשטח
+            </button>
+          </div>
         </header>
       ) : null}
 
-      <div className="mkt-ip-cards" role="list">
-        {plans.map((plan) => {
+      <div className="mkt-ip-cards-3 mt-6" role="list">
+        {primaryPlans.map((plan) => {
           const isSelected = selected === plan.key;
+          const isEmphasized = plan.key === emphasizedPlanKey;
           const isOpen = expanded === plan.key;
           const categories = featureCategories(plan);
+          const daily = dailyEquivalentCaption(plan);
+          const framing = PLAN_FRAMING[plan.key] ?? plan.commercial?.audience_he;
           return (
             <article
               key={plan.key}
               role="listitem"
-              className={`mkt-ip-card${isSelected ? " is-selected" : ""}${plan.key === "business" ? " is-featured" : ""}`}
+              className={`mkt-ip-card${isSelected ? " is-selected" : ""}${isEmphasized ? " is-featured" : ""}`}
             >
               <button
                 type="button"
@@ -513,16 +591,23 @@ export function InteractivePricingExperience({
                 aria-pressed={isSelected}
                 onClick={() => {
                   setSelected(plan.key);
+                  trackMarketingEvent("plan_selected", { source: "pricing_card", plan_key: plan.key });
                   trackMarketingEvent("cta_click", { cta: "pricing_select", plan: plan.key });
                 }}
               >
-                {plan.key === "business" ? <span className="mkt-ip-badge">מומלץ לצוותים</span> : null}
+                {isEmphasized ? (
+                  <span className="mkt-ip-badge">
+                    {plan.key === "pro" ? "מתאים לעסקים קטנים" : "מתאים לצוותי שטח"}
+                  </span>
+                ) : null}
                 {plan.key === "pro" && billing.pro_launch_active ? (
                   <span className="mkt-ip-badge mkt-ip-badge-launch">מחיר השקה</span>
                 ) : null}
                 <span className="mkt-ip-card-name">{plan.label_he}</span>
                 <span className="mkt-ip-card-price">{monthlyPrice(plan)}</span>
                 <span className="mkt-ip-card-period">{monthlyPriceCaption(plan)}</span>
+                {daily ? <span className="mkt-ip-daily">{daily}</span> : null}
+                <span className="mkt-ip-card-audience font-medium text-[var(--mkt-ink)]">{framing}</span>
                 <span className="mkt-ip-card-audience">{plan.commercial?.audience_he}</span>
                 <span className="mkt-ip-card-limits">
                   אחסון {comparisonCell(plan, "storage_gb")} · משתמשים {comparisonCell(plan, "max_members")}
@@ -565,12 +650,43 @@ export function InteractivePricingExperience({
         })}
       </div>
 
+      {enterprisePlan ? (
+        <aside className="mkt-ip-enterprise" aria-label="מסלול Enterprise">
+          <div className="min-w-0">
+            <span className="mkt-kicker">{enterprisePlan.label_he}</span>
+            <h3 className="mt-1 m-0 text-lg font-semibold text-[var(--mkt-ink)]">
+              {PLAN_FRAMING.enterprise} — {monthlyPrice(enterprisePlan)}
+            </h3>
+            <p className="mt-1 m-0 text-sm text-[var(--mkt-muted)]">
+              {enterprisePlan.commercial?.audience_he} ·{" "}
+              {(enterprisePlan.commercial?.highlights_he ?? []).slice(0, 4).join(" · ")}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              className="mkt-btn mkt-btn-secondary"
+              onClick={() => {
+                setSelected(enterprisePlan.key);
+                trackMarketingEvent("cta_click", { cta: "pricing_select", plan: enterprisePlan.key });
+              }}
+            >
+              פירוט מסלול Enterprise
+            </button>
+            <PlanCta plan={enterprisePlan} from="pricing_enterprise_strip" />
+          </div>
+        </aside>
+      ) : null}
+
       {active ? (
         <div className="mkt-ip-active mkt-card" aria-live="polite">
           <p className="mkt-kicker">מסלול נבחר</p>
           <h3 className="m-0 text-xl font-semibold">{active.label_he}</h3>
           <p className="mt-2 m-0 text-2xl font-bold">{monthlyPrice(active)}</p>
           <p className="m-0 text-sm text-[var(--mkt-muted)]">{monthlyPriceCaption(active)}</p>
+          {dailyEquivalentCaption(active) ? (
+            <p className="mt-1 m-0 text-xs text-[var(--mkt-muted)]">{dailyEquivalentCaption(active)}</p>
+          ) : null}
           <p className="mt-3 text-[17px] leading-7 text-[var(--mkt-ink-soft)]">
             {active.commercial?.audience_he}
           </p>
@@ -580,14 +696,24 @@ export function InteractivePricingExperience({
             ))}
           </ul>
           <div className="mt-4 flex flex-wrap gap-2">
-            <PlanCta plan={active} from="pricing_active_panel" />
+            <PlanCta
+              plan={active}
+              from="pricing_active_panel"
+              extraSeats={planAllowsExtraSeats(active) ? activeExtraSeats : 0}
+            />
             <Link to={MARKETING_ROUTES.contact} search={{ topic: "sales" }} className="mkt-btn mkt-btn-secondary">
               שאלה על שדרוג
             </Link>
           </div>
           {planAllowsExtraSeats(active) ? (
             <div className="mt-6">
-              <SeatCalculator plan={active} />
+              <SeatCalculator
+                plan={active}
+                extraSeats={activeExtraSeats}
+                onExtraSeatsChange={(n) =>
+                  setExtraSeatsByPlan((prev) => ({ ...prev, [active.key]: n }))
+                }
+              />
             </div>
           ) : null}
         </div>
@@ -674,7 +800,7 @@ export function InteractivePricingExperience({
           className="mkt-btn mkt-btn-secondary mt-8"
           onClick={() => trackMarketingEvent("pricing_view", { from: "home_pricing" })}
         >
-          למחירון המלא
+          למחירון
         </Link>
       ) : (
         <Link to={MARKETING_ROUTES.home} className="mt-10 inline-flex text-sm font-semibold text-[var(--mkt-blue)]">

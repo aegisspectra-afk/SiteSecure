@@ -2,8 +2,7 @@ import { Button } from "@site-secure/ui";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { z } from "zod";
-import { AuthAlert, AuthField, AuthFooter, AuthForm, AuthLayout } from "../components/auth";
-import { LottieAnimation } from "../components/lottie";
+import { AuthAlert, AuthEmailNotice, AuthField, AuthFooter, AuthForm, AuthLayout } from "../components/auth";
 import { he } from "../i18n/he";
 import { authErrorMessage } from "../lib/auth-errors";
 import { resetPasswordRedirectUrl } from "../lib/auth-redirect";
@@ -23,9 +22,11 @@ function ForgotPage() {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
-    const parsed = z.string().email(he.invalidEmail).safeParse(email);
+    if (loading) return;
+    const parsed = z.string().trim().email(he.invalidEmail).safeParse(email);
     if (!parsed.success) {
       setFieldError(he.invalidEmail);
+      document.getElementById("email")?.focus();
       return;
     }
     setFieldError(undefined);
@@ -45,59 +46,54 @@ function ForgotPage() {
   return (
     <AuthLayout
       title={he.forgotTitle}
-      heading={he.forgotTitle}
-      description={he.forgotLead}
+      heading={sent ? he.forgotSent : he.forgotTitle}
+      description={sent ? undefined : he.forgotLead}
       footer={
-        sent ? undefined : (
-          <AuthFooter
-            action={
-              <Link to="/login" className="font-medium text-action hover:underline">
-                {he.backToLogin}
-              </Link>
-            }
-          />
-        )
+        <AuthFooter
+          action={
+            <Link to="/login" className="auth-link">
+              {he.backToLogin}
+            </Link>
+          }
+        />
       }
     >
       {sent ? (
-        <div className="flex flex-col items-center gap-5 px-0 py-2 text-center">
-          <LottieAnimation name="sentEmail" size={72} />
-          <div className="flex flex-col gap-2">
-            <h2 className="text-lg font-semibold text-fg">{he.forgotSent}</h2>
-            <p className="max-w-md text-sm leading-6 text-fg-muted">{he.forgotSentBody}</p>
+        <div className="flex flex-col gap-6" role="status">
+          <AuthEmailNotice lead={he.forgotSentTo} email={email.trim()} />
+          <p className="text-body text-fg-muted">{he.forgotSentBody}</p>
+          <div className="flex flex-col gap-3">
+            <Button size="lg" className="w-full" onClick={() => void navigate({ to: "/login" })}>
+              {he.continueToLogin}
+            </Button>
+            <Button size="lg" variant="ghost" className="w-full" onClick={() => setSent(false)}>
+              {he.forgotUseOtherEmail}
+            </Button>
           </div>
-          <Button
-            variant="pill"
-            className="auth-cta w-full"
-            onClick={() => void navigate({ to: "/login" })}
-          >
-            {he.continueToLogin}
-          </Button>
         </div>
       ) : (
-        <AuthForm onSubmit={onSubmit} className={error || fieldError ? "ss-auth-shake" : undefined}>
+        <AuthForm onSubmit={onSubmit} aria-busy={loading || undefined} className="gap-5">
           <AuthField
             id="email"
             name="email"
             label={he.email}
             type="email"
+            inputMode="email"
             autoComplete="email"
-            appearance="comfortable"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="send"
             ltr
             value={email}
-            onChange={(ev) => setEmail(ev.target.value)}
+            onChange={(ev) => {
+              setEmail(ev.target.value);
+              if (fieldError) setFieldError(undefined);
+            }}
             error={fieldError}
             disabled={loading}
           />
           {error ? <AuthAlert>{error}</AuthAlert> : null}
-          <Button
-            type="submit"
-            variant="pill"
-            loading={loading}
-            loadingLabel={he.sendingReset}
-            disabled={loading}
-            className="auth-cta w-full"
-          >
+          <Button type="submit" size="lg" loading={loading} loadingLabel={he.sendingReset} className="w-full">
             {he.forgotPrimary}
           </Button>
         </AuthForm>

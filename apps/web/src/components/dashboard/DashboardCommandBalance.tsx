@@ -21,8 +21,8 @@ function MiniSparkline({ values }: { values: number[] }) {
   if (!clean) return null;
 
   const width = 120;
-  const height = 36;
-  const padY = 3;
+  const height = 40;
+  const padY = 4;
   const max = Math.max(...clean);
   const min = Math.min(...clean);
   const span = Math.max(max - min, 1);
@@ -40,16 +40,17 @@ function MiniSparkline({ values }: { values: number[] }) {
 
   return (
     <svg
-      className="ops-command-balance-spark"
+      className="h-10 w-28 shrink-0 self-end"
       viewBox={`0 0 ${width} ${height}`}
       width={width}
       height={height}
       aria-hidden
+      data-testid="dash-balance-spark"
     >
       <polyline
         fill="none"
         stroke={rising ? "var(--color-action)" : "var(--color-fg-muted)"}
-        strokeWidth="1.75"
+        strokeWidth="2"
         strokeLinejoin="round"
         strokeLinecap="round"
         points={points}
@@ -59,7 +60,7 @@ function MiniSparkline({ values }: { values: number[] }) {
 }
 
 /**
- * Fintech-style pipeline balance for the command header left rail.
+ * Open pipeline balance next to today's signals.
  * Uses only DashboardSummary + BusinessChart — no invented metrics.
  */
 export function DashboardCommandBalance({
@@ -78,18 +79,19 @@ export function DashboardCommandBalance({
   return (
     <Link
       to="/app/analytics"
-      className="ops-command-balance"
+      className="flex min-h-[5.5rem] min-w-0 items-stretch justify-between gap-4 rounded-[var(--radius-panel)] border border-border bg-bg-1 p-4 text-fg no-underline transition-colors duration-[var(--duration-fast)] hover:border-[color-mix(in_srgb,var(--color-action)_40%,var(--color-border))] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
       aria-label={`${he.snapshotOpenValue}: ${openLabel.title}`}
+      data-testid="dash-balance"
     >
-      <div className="ops-command-balance-main">
-        <p className="ops-command-balance-kicker">{he.snapshotOpenValue}</p>
-        <p className="ops-command-balance-value">
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="text-body-sm text-fg-muted">{he.snapshotOpenValue}</p>
+        <p className="text-h2 tabular-nums text-fg" data-testid="dash-balance-value">
           <DashboardMoney value={openValue} />
         </p>
-        <p className="ops-command-balance-meta">
-          <span className="ops-command-balance-meta-open">{he.dashBalanceOpenCount(openCount)}</span>
-          <span className="ops-command-balance-meta-approved">
-            {he.snapshotApprovedValue} <DashboardMoney value={approvedValue} />
+        <p className="flex flex-wrap gap-x-3 gap-y-0.5 text-body-sm text-fg-muted">
+          <span>{he.dashBalanceOpenCount(openCount)}</span>
+          <span>
+            {he.snapshotApprovedValue} <DashboardMoney value={approvedValue} className="font-medium text-fg" />
           </span>
         </p>
       </div>

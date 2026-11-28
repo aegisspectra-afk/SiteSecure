@@ -37,7 +37,7 @@ export function SolutionsExplorer({ initial = "technicians" }: { initial?: Solut
         aria-labelledby={`${baseId}-${profile.key}`}
       >
         <div className="mkt-xp-copy">
-          <p className="mkt-kicker">מסלול מומלץ · {profile.plan}</p>
+          <p className="mkt-kicker">המסלול המתאים · {profile.plan}</p>
           <h2 className="mkt-h2 mt-2">{profile.title}</h2>
 
           <h3 className="mt-6 text-base font-semibold">אתגרים נפוצים</h3>
@@ -47,14 +47,14 @@ export function SolutionsExplorer({ initial = "technicians" }: { initial?: Solut
             ))}
           </ul>
 
-          <h3 className="mt-6 text-base font-semibold">מודולים רלוונטיים</h3>
+          <h3 className="mt-6 text-base font-semibold">כלים רלוונטיים</h3>
           <ul className="mkt-xp-caps">
             {profile.modules.map((m) => (
               <li key={m}>{m}</li>
             ))}
           </ul>
 
-          <h3 className="mt-6 text-base font-semibold">תועלות עסקיות</h3>
+          <h3 className="mt-6 text-base font-semibold">מה המערכת מאפשרת</h3>
           <ul className="mkt-xp-caps">
             {profile.benefits.map((b) => (
               <li key={b}>{b}</li>
@@ -69,13 +69,13 @@ export function SolutionsExplorer({ initial = "technicians" }: { initial?: Solut
             {profile.cta.label}
           </a>
           <Link to={profile.href} className="mt-3 inline-flex text-sm font-semibold text-[var(--mkt-blue)]">
-            קישור ישיר לעמוד הפתרון ←
+            לעמוד המלא ←
           </Link>
         </div>
 
         <div className="mkt-xp-stage">
-          <p className="mkt-demo-badge mkt-xp-stage-badge">רצף עבודה מוצע</p>
-          <ol className="mkt-wf-track mt-10" aria-label="רצף מוצע">
+          <p className="mkt-demo-badge mkt-xp-stage-badge">תהליך עבודה</p>
+          <ol className="mkt-wf-track mt-10" aria-label="תהליך עבודה">
             {profile.workflow.map((step, i) => (
               <li key={step}>
                 <div className="mkt-wf-step is-active" aria-hidden={false}>

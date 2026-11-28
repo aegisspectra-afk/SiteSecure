@@ -269,8 +269,8 @@ export function UserAccountMenu({
         type="button"
         className={
           variant === "sidebar"
-            ? "ops-sidebar-account-trigger flex min-h-11 w-full items-center rounded-[var(--radius-control)] px-1.5 hover:bg-bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-            : "inline-flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] hover:bg-bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            ? "ops-sidebar-account-trigger flex min-h-[var(--tap-target)] w-full items-center rounded-[var(--radius-control)] px-1.5 hover:bg-[color-mix(in_srgb,var(--color-fg)_6%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            : "inline-flex size-[var(--tap-target)] shrink-0 items-center justify-center rounded-[var(--radius-control)] hover:bg-[color-mix(in_srgb,var(--color-fg)_6%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         }
         aria-expanded={open}
         aria-haspopup="dialog"

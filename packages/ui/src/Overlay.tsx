@@ -33,26 +33,29 @@ export function Modal({
     <dialog
       ref={ref}
       aria-labelledby={titleId}
-      className="w-full max-w-md rounded-[var(--radius-panel)] border border-border bg-bg-2 p-6 text-fg shadow-popover backdrop:bg-scrim"
+      className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[90dvh] w-full max-w-none overflow-y-auto rounded-t-[20px] rounded-b-none border border-border bg-bg-2 p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] text-fg shadow-modal backdrop:bg-scrim sm:relative sm:inset-auto sm:m-auto sm:max-w-md sm:rounded-[var(--radius-panel)] sm:p-6"
       onClose={onClose}
     >
       <div className="mb-4 flex items-start justify-between gap-4">
-        <h2 id={titleId} className="text-lg font-semibold">
+        <h2 id={titleId} className="text-h3 text-fg">
           {title}
         </h2>
         <button
           type="button"
-          className="rounded-[var(--radius-control)] p-2 text-fg-muted hover:bg-bg-subtle focus-visible:outline-2 focus-visible:outline-focus"
+          className="-me-2 -mt-2 inline-flex min-h-12 min-w-12 items-center justify-center rounded-[var(--radius-control)] p-2 text-fg-muted transition-colors duration-[var(--duration-fast)] hover:bg-bg-subtle hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
           aria-label="סגור"
           onClick={onClose}
         >
-          <X className="size-4" />
+          <X className="size-4" aria-hidden />
         </button>
       </div>
       {children}
     </dialog>
   );
 }
+
+const FOCUSABLE =
+  'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 export function Drawer({
   open,
@@ -65,38 +68,51 @@ export function Drawer({
   title: string;
   children: ReactNode;
 }) {
+  const panelRef = useRef<HTMLElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const titleId = useId();
   useEffect(() => {
     if (!open) return;
+    const returnTo = document.activeElement as HTMLElement | null;
+    panelRef.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      returnTo?.focus?.();
+    };
+  }, [open]);
   if (!open) return null;
   return createPortal(
     <div className="fixed inset-0 z-50">
       <button
         type="button"
+        tabIndex={-1}
         className="absolute inset-0 bg-scrim"
         aria-label="סגור תפריט"
         onClick={onClose}
       />
       <aside
-        className="absolute inset-y-0 start-0 flex w-[min(100%,20rem)] flex-col bg-bg-nav shadow-popover"
+        ref={panelRef}
+        className="absolute inset-y-0 start-0 flex w-[min(100%,20rem)] flex-col bg-bg-nav pb-[env(safe-area-inset-bottom,0px)] shadow-modal"
         role="dialog"
         aria-modal="true"
-        aria-label={title}
+        aria-labelledby={titleId}
       >
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
-          <h2 className="font-semibold">{title}</h2>
+        <div className="flex items-center justify-between gap-2 border-b border-border py-1 ps-4 pe-1">
+          <h2 id={titleId} className="text-h4 text-fg">
+            {title}
+          </h2>
           <button
             type="button"
-            className="rounded-[var(--radius-control)] p-2 text-fg-muted hover:bg-bg-subtle"
+            className="inline-flex size-[var(--tap-target)] items-center justify-center rounded-[var(--radius-control)] text-fg-muted transition-colors duration-[var(--duration-fast)] hover:bg-bg-subtle hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
             aria-label="סגור"
             onClick={onClose}
           >
-            <X className="size-4" />
+            <X className="size-4" aria-hidden />
           </button>
         </div>
         <div className="flex-1 overflow-y-auto p-4">{children}</div>
@@ -203,7 +219,7 @@ export function DropdownItem(props: ButtonHTMLAttributes<HTMLButtonElement>) {
     <button
       type="button"
       role="menuitem"
-      className="flex w-full px-3 py-2 text-start text-sm text-fg hover:bg-bg-subtle disabled:cursor-not-allowed disabled:text-fg-muted"
+      className="flex min-h-10 w-full items-center gap-2 px-3 py-2 text-start text-body text-fg hover:bg-bg-subtle focus-visible:bg-bg-subtle focus-visible:outline-none disabled:cursor-not-allowed disabled:text-fg-muted max-md:min-h-[var(--tap-target)]"
       {...props}
     />
   );
@@ -223,7 +239,7 @@ export function Tooltip({
       <span
         id={id}
         role="tooltip"
-        className="pointer-events-none absolute bottom-full start-1/2 z-30 mb-2 -translate-x-1/2 whitespace-nowrap rounded-[var(--radius-control)] border border-border bg-bg-2 px-2 py-1 text-xs text-fg opacity-0 shadow-popover transition-opacity duration-150 group-hover:opacity-100 group-focus-within:opacity-100"
+        className="pointer-events-none absolute bottom-full left-1/2 z-30 mb-2 -translate-x-1/2 whitespace-nowrap rounded-[var(--radius-control)] border border-border bg-bg-2 px-2 py-1 text-caption text-fg opacity-0 shadow-popover transition-opacity duration-[var(--duration-fast)] group-hover:opacity-100 group-focus-within:opacity-100"
       >
         {content}
       </span>
@@ -231,31 +247,40 @@ export function Tooltip({
   );
 }
 
+export type ToastTone = "neutral" | "success" | "danger";
+
+const toastAccent: Record<ToastTone, string> = {
+  neutral: "border-border",
+  success: "border-border border-s-4 border-s-success",
+  danger: "border-border border-s-4 border-s-danger",
+};
+
 export function ToastViewport({
   toasts,
   onDismiss,
 }: {
-  toasts: { id: string; message: string }[];
+  toasts: { id: string; message: string; tone?: ToastTone }[];
   onDismiss: (id: string) => void;
 }) {
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex flex-col items-center gap-2 px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(1rem+env(safe-area-inset-bottom,0px))] z-50 flex flex-col items-center gap-2 px-4">
       {toasts.map((t) => (
         <div
           key={t.id}
           className={cn(
-            "pointer-events-auto flex max-w-md items-center gap-3 rounded-[var(--radius-panel)] border border-border bg-bg-2 px-4 py-3 text-sm shadow-popover",
+            "pointer-events-auto flex max-w-md items-center gap-2 rounded-[var(--radius-panel)] border bg-bg-2 py-1 ps-4 pe-1 text-body text-fg shadow-elevated",
+            toastAccent[t.tone ?? "neutral"],
           )}
-          role="status"
+          role={t.tone === "danger" ? "alert" : "status"}
         >
-          <span>{t.message}</span>
+          <span className="py-2">{t.message}</span>
           <button
             type="button"
-            className="text-fg-muted hover:text-fg"
+            className="inline-flex size-[var(--tap-target)] shrink-0 items-center justify-center rounded-[var(--radius-control)] text-fg-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-focus"
             aria-label="סגור"
             onClick={() => onDismiss(t.id)}
           >
-            <X className="size-4" />
+            <X className="size-4" aria-hidden />
           </button>
         </div>
       ))}

@@ -1,8 +1,9 @@
 import type { WorkspaceUsage, WorkspaceUsageMeter } from "@site-secure/api-client";
+import { Alert } from "@site-secure/ui";
 import { Link } from "@tanstack/react-router";
-import { AlertTriangle } from "lucide-react";
 import { he } from "../../i18n/he";
 import { meterTone, usageMeterQuotaLine } from "../../lib/ux-metrics";
+import { dashSecondaryActionClass } from "./dash-ui";
 
 /** Meters that need a compact dashboard warning (approaching / at / over limit). */
 export function usageThresholdMeters(usage: WorkspaceUsage | null | undefined): WorkspaceUsageMeter[] {
@@ -34,30 +35,28 @@ export function UsageThresholdBanner({
       : he.usageThresholdTitle;
 
   return (
-    <section
-      className={`ops-usage-row is-utility is-${primaryTone}`}
-      aria-labelledby="usage-threshold-heading"
+    <Alert
+      tone={primaryTone === "danger" ? "danger" : "warning"}
+      action={
+        canManageTeam ? (
+          <Link to="/app/settings/users" className={dashSecondaryActionClass}>
+            {he.usageManageUsers}
+          </Link>
+        ) : (
+          <Link to="/app/settings" className={dashSecondaryActionClass}>
+            {he.settingsTitle}
+          </Link>
+        )
+      }
     >
-      <span className="ops-usage-row-icon" aria-hidden>
-        <AlertTriangle strokeWidth={1.75} />
-      </span>
-      <div className="ops-usage-row-text min-w-0">
-        <h2 id="usage-threshold-heading" className="ops-usage-row-title">
+      <section aria-labelledby="usage-threshold-heading" data-testid="usage-threshold" data-tone={primaryTone}>
+        <h2 id="usage-threshold-heading" className="text-h4 text-fg">
           {title}
         </h2>
-        <p className="ops-usage-row-body tabular-nums" data-testid="usage-threshold-line">
+        <p className="tabular-nums" data-testid="usage-threshold-line">
           {line}
         </p>
-      </div>
-      {canManageTeam ? (
-        <Link to="/app/settings/users" className="ops-usage-row-link">
-          {he.usageManageUsers}
-        </Link>
-      ) : (
-        <Link to="/app/settings" className="ops-usage-row-link">
-          {he.settingsTitle}
-        </Link>
-      )}
-    </section>
+      </section>
+    </Alert>
   );
 }

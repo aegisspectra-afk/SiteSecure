@@ -210,36 +210,182 @@ def seat_meters(
     plan_key: str,
     occupied_roles: Iterable[str] | None = None,
     occupants: Iterable[SeatOccupant] | None = None,
+    extra_seats: int = 0,
 ) -> list[dict[str, Any]]:
-    """Source of truth: catalog.json seat_buckets + plans[].limits.seats_*."""
+    """Source of truth: catalog.json seat_buckets + max_members (+ extra_seats) + field.technicians."""
+    from .capabilities import normalize_plan_key, plan_capability_enabled
     from .catalog import load_catalog
+    from .pricing import effective_member_cap, plan_allows_extra_seats
 
+    pk = normalize_plan_key(plan_key)
     occupant_rows = list(occupants or [])
     roles = [row.role_key for row in occupant_rows] if occupant_rows else list(occupied_roles or [])
+    total_members = len(roles)
     buckets = load_catalog().get("seat_buckets") or {}
+
+    extras = max(0, int(extra_seats or 0)) if plan_allows_extra_seats(pk) else 0
+    max_members = plan_limit_value(pk, "max_members")
+    max_technicians = plan_limit_value(pk, "max_technicians")
+    member_cap = effective_member_cap(max_members, extras)
+    member_unlimited = is_unlimited(max_members)
+    has_field_tech = plan_capability_enabled(pk, "field.technicians")
 
     meters: list[dict[str, Any]] = []
     for limit_key in buckets:
+        key_str = str(limit_key)
         if occupant_rows:
-            bucket_occupants = [row for row in occupant_rows if seat_limit_key(row.role_key) == limit_key]
+            bucket_occupants = [row for row in occupant_rows if seat_limit_key(row.role_key) == key_str]
             current = len(bucket_occupants)
         else:
             bucket_occupants = []
-            current = sum(1 for role in roles if seat_limit_key(role) == limit_key)
-        limit = plan_limit_value(plan_key, str(limit_key))
-        unlimited = is_unlimited(limit)
+            current = sum(1 for role in roles if seat_limit_key(role) == key_str)
+
+        if key_str == "seats_field":
+            if not has_field_tech:
+                meters.append(
+                    {
+                        "key": key_str,
+                        "label_he": METER_LABELS.get(key_str, key_str),
+                        "current": current,
+                        "limit": 0,
+                        "included_limit": 0,
+                        "extra_seats": 0,
+                        "unlimited": False,
+                        "remaining": 0,
+                        "unit": "seats",
+                        "at_limit": True,
+                        "capability_enabled": False,
+                        "capability_unavailable": True,
+                        "capability_key": "field.technicians",
+                        "occupants": [row.as_dict() for row in (bucket_occupants if occupant_rows else [])],
+                        "detail_he": "לא כלול בתוכנית הנוכחית",
+                    }
+                )
+                continue
+
+            if member_unlimited and max_technicians <= 0:
+                meters.append(
+                    {
+                        "key": key_str,
+                        "label_he": METER_LABELS.get(key_str, key_str),
+                        "current": current,
+                        "limit": 0,
+                        "included_limit": 0,
+                        "extra_seats": 0,
+                        "unlimited": True,
+                        "remaining": None,
+                        "unit": "seats",
+                        "at_limit": False,
+                        "capability_enabled": True,
+                        "capability_unavailable": False,
+                        "capability_key": "field.technicians",
+                        "occupants": [row.as_dict() for row in (bucket_occupants if occupant_rows else [])],
+                    }
+                )
+                continue
+
+            cap = member_cap if max_technicians <= 0 else (
+                max_technicians if member_unlimited else min(max_technicians, member_cap)
+            )
+            included = max_members if max_technicians <= 0 else max_technicians
+            remaining_bucket = max(0, cap - current)
+            remaining_total = max(0, member_cap - total_members) if not member_unlimited else remaining_bucket
+            remaining = min(remaining_bucket, remaining_total)
+            at_limit = (not member_unlimited and total_members >= member_cap) or (
+                max_technicians > 0 and current >= max_technicians
+            )
+            meters.append(
+                {
+                    "key": key_str,
+                    "label_he": METER_LABELS.get(key_str, key_str),
+                    "current": current,
+                    "limit": cap,
+                    "included_limit": included,
+                    "extra_seats": extras if max_technicians <= 0 else 0,
+                    "unlimited": False,
+                    "remaining": remaining,
+                    "unit": "seats",
+                    "at_limit": at_limit,
+                    "capability_enabled": True,
+                    "capability_unavailable": False,
+                    "capability_key": "field.technicians",
+                    "occupants": [row.as_dict() for row in (bucket_occupants if occupant_rows else [])],
+                    "detail_he": (
+                        f"בסיס {included} + {extras} נוספים"
+                        if extras > 0 and max_technicians <= 0 and not member_unlimited
+                        else None
+                    ),
+                }
+            )
+            continue
+
+        base_limit = plan_limit_value(pk, key_str)
+        if is_unlimited(base_limit) and member_unlimited:
+            meters.append(
+                {
+                    "key": key_str,
+                    "label_he": METER_LABELS.get(key_str, key_str),
+                    "current": current,
+                    "limit": 0,
+                    "included_limit": 0,
+                    "extra_seats": 0,
+                    "unlimited": True,
+                    "remaining": None,
+                    "unit": "seats",
+                    "at_limit": False,
+                    "capability_enabled": True,
+                    "capability_unavailable": False,
+                    "occupants": [row.as_dict() for row in (bucket_occupants if occupant_rows else [])],
+                }
+            )
+            continue
+
+        effective_limit = (
+            effective_member_cap(base_limit, extras)
+            if base_limit > 0
+            else member_cap
+        )
+        included = base_limit if base_limit > 0 else max_members
+        remaining_bucket = max(0, effective_limit - current)
+        remaining = min(remaining_bucket, max(0, member_cap - total_members)) if not member_unlimited else remaining_bucket
+        at_limit = (total_members >= member_cap) if not member_unlimited else (current >= effective_limit)
         meters.append(
             {
-                "key": str(limit_key),
-                "label_he": METER_LABELS.get(str(limit_key), str(limit_key)),
+                "key": key_str,
+                "label_he": METER_LABELS.get(key_str, key_str),
                 "current": current,
-                "limit": limit,
-                "unlimited": unlimited,
+                "limit": effective_limit,
+                "included_limit": included,
+                "extra_seats": extras,
+                "unlimited": False,
+                "remaining": remaining,
                 "unit": "seats",
-                "at_limit": (not unlimited) and current >= limit,
+                "at_limit": at_limit,
+                "capability_enabled": True,
+                "capability_unavailable": False,
                 "occupants": [row.as_dict() for row in (bucket_occupants if occupant_rows else [])],
+                "detail_he": f"בסיס {included} + {extras} נוספים" if extras > 0 and included > 0 else None,
             }
         )
+
+    meters.append(
+        {
+            "key": "max_members",
+            "label_he": METER_LABELS["max_members"],
+            "current": total_members,
+            "limit": 0 if member_unlimited else member_cap,
+            "included_limit": max_members,
+            "extra_seats": extras,
+            "unlimited": member_unlimited,
+            "remaining": None if member_unlimited else max(0, member_cap - total_members),
+            "unit": "seats",
+            "at_limit": (not member_unlimited) and total_members >= member_cap,
+            "capability_enabled": True,
+            "capability_unavailable": False,
+            "occupants": [row.as_dict() for row in occupant_rows],
+            "detail_he": f"בסיס {max_members} + {extras} נוספים" if extras > 0 and not member_unlimited else None,
+        }
+    )
     return meters
 
 
@@ -445,9 +591,14 @@ def quota_meter(
         "label_he": METER_LABELS[limit_key],
         "current": current_value,
         "limit": limit,
+        "included_limit": limit,
+        "extra_seats": 0,
         "unlimited": unlimited,
+        "remaining": None if unlimited else max(0, limit - current_value),
         "unit": unit,
         "at_limit": (not unlimited) and current_value >= limit,
+        "capability_enabled": True,
+        "capability_unavailable": False,
         "occupants": [],
         "detail_he": detail_he,
     }
@@ -483,9 +634,14 @@ def storage_meter(*, plan_key: str, used_bytes: int) -> dict[str, Any]:
         "label_he": METER_LABELS["storage_gb"],
         "current": current,
         "limit": limit_bytes,
+        "included_limit": limit_bytes,
+        "extra_seats": 0,
         "unlimited": unlimited,
+        "remaining": None if unlimited else max(0, limit_bytes - current),
         "unit": "bytes",
         "at_limit": (not unlimited) and current >= limit_bytes,
+        "capability_enabled": True,
+        "capability_unavailable": False,
         "occupants": [],
     }
 
@@ -495,13 +651,19 @@ def workspace_meters(
     plan_key: str,
     occupants: Iterable[SeatOccupant] | None = None,
     occupied_roles: Iterable[str] | None = None,
+    extra_seats: int = 0,
     used_bytes: int = 0,
     quotes_count: int = 0,
     customers_count: int = 0,
     quotes_detail_he: str | None = None,
     customers_detail_he: str | None = None,
 ) -> list[dict[str, Any]]:
-    meters = seat_meters(plan_key=plan_key, occupants=occupants, occupied_roles=occupied_roles)
+    meters = seat_meters(
+        plan_key=plan_key,
+        occupants=occupants,
+        occupied_roles=occupied_roles,
+        extra_seats=extra_seats,
+    )
     meters.append(storage_meter(plan_key=plan_key, used_bytes=used_bytes))
     meters.append(
         quotes_meter(plan_key=plan_key, current=quotes_count, detail_he=quotes_detail_he)

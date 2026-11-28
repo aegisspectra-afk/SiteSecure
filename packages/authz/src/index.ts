@@ -46,11 +46,15 @@ export type SeatLimitKey = "seats_operator" | "seats_field";
 export type ResourceLimitKey = SeatLimitKey | "storage_gb";
 
 export type SeatUsage = {
-  key: SeatLimitKey;
+  key: SeatLimitKey | "max_members";
   current: number;
   limit: number;
+  included_limit?: number;
+  extra_seats?: number;
   unlimited: boolean;
   remaining: number | null;
+  capability_enabled?: boolean;
+  capability_unavailable?: boolean;
 };
 
 export type StorageUsage = {
@@ -159,18 +163,104 @@ export function planHasCapability(planKey: string | undefined, capabilityKey: st
   return Boolean(row?.capabilities?.[capabilityKey]);
 }
 
-export function seatUsage(planKey: string | undefined, occupiedRoleKeys: string[]): SeatUsage[] {
+export function seatUsage(
+  planKey: string | undefined,
+  occupiedRoleKeys: string[],
+  extraSeats = 0,
+): SeatUsage[] {
+  const row = getPlan(planKey);
+  const effectivePlan = row?.key ?? (planKey === "solo" ? "free" : planKey);
+  const extras =
+    row && planAllowsExtraSeats(row as CatalogPlan)
+      ? Math.max(0, Math.floor(Number(extraSeats) || 0))
+      : 0;
+  const maxMembers = planLimit(effectivePlan, "max_members");
+  const maxTechnicians = planLimit(effectivePlan, "max_technicians");
+  const memberCap = effectiveMemberCap(maxMembers, extras);
+  const memberUnlimited = isUnlimited(maxMembers);
+  const totalOccupied = occupiedRoleKeys.length;
+  const hasFieldTech = planHasCapability(effectivePlan, "field.technicians");
+
   const keys: SeatLimitKey[] = ["seats_operator", "seats_field"];
   return keys.map((key) => {
-    const limit = planLimit(planKey, key);
-    const unlimited = isUnlimited(limit);
     const current = occupiedRoleKeys.filter((role) => seatBucket(role) === key).length;
+    if (key === "seats_field") {
+      if (!hasFieldTech) {
+        return {
+          key,
+          current,
+          limit: 0,
+          included_limit: 0,
+          extra_seats: 0,
+          unlimited: false,
+          remaining: 0,
+          capability_enabled: false,
+          capability_unavailable: true,
+        };
+      }
+      if (memberUnlimited && maxTechnicians <= 0) {
+        return {
+          key,
+          current,
+          limit: 0,
+          included_limit: 0,
+          extra_seats: 0,
+          unlimited: true,
+          remaining: null,
+          capability_enabled: true,
+          capability_unavailable: false,
+        };
+      }
+      const cap =
+        maxTechnicians <= 0
+          ? memberCap
+          : memberUnlimited
+            ? maxTechnicians
+            : Math.min(maxTechnicians, memberCap);
+      const included = maxTechnicians <= 0 ? maxMembers : maxTechnicians;
+      const remBucket = Math.max(0, cap - current);
+      const remTotal = memberUnlimited ? remBucket : Math.max(0, memberCap - totalOccupied);
+      return {
+        key,
+        current,
+        limit: cap,
+        included_limit: included,
+        extra_seats: maxTechnicians <= 0 ? extras : 0,
+        unlimited: false,
+        remaining: Math.min(remBucket, remTotal),
+        capability_enabled: true,
+        capability_unavailable: false,
+      };
+    }
+
+    const baseLimit = planLimit(effectivePlan, key);
+    if (isUnlimited(baseLimit) && memberUnlimited) {
+      return {
+        key,
+        current,
+        limit: 0,
+        included_limit: 0,
+        extra_seats: 0,
+        unlimited: true,
+        remaining: null,
+        capability_enabled: true,
+        capability_unavailable: false,
+      };
+    }
+    const effectiveLimit = baseLimit > 0 ? effectiveMemberCap(baseLimit, extras) : memberCap;
+    const included = baseLimit > 0 ? baseLimit : maxMembers;
+    const remBucket = Math.max(0, effectiveLimit - current);
+    const remTotal = memberUnlimited ? remBucket : Math.max(0, memberCap - totalOccupied);
     return {
       key,
       current,
-      limit,
-      unlimited,
-      remaining: unlimited ? null : Math.max(0, limit - current),
+      limit: effectiveLimit,
+      included_limit: included,
+      extra_seats: extras,
+      unlimited: false,
+      remaining: Math.min(remBucket, remTotal),
+      capability_enabled: true,
+      capability_unavailable: false,
     };
   });
 }
@@ -179,12 +269,41 @@ export function seatLimitReached(
   planKey: string | undefined,
   inviteRole: string,
   occupiedRoleKeys: string[],
+  extraSeats = 0,
 ): boolean {
+  const row = getPlan(planKey);
+  const effectivePlan = row?.key ?? (planKey === "solo" ? "free" : planKey);
+  const extras =
+    row && planAllowsExtraSeats(row as CatalogPlan)
+      ? Math.max(0, Math.floor(Number(extraSeats) || 0))
+      : 0;
+  const maxMembers = planLimit(effectivePlan, "max_members");
+  const isTech = inviteRole === "technician" || inviteRole === "founding_technician";
+
+  if (maxMembers > 0) {
+    const memberCap = effectiveMemberCap(maxMembers, extras);
+    if (occupiedRoleKeys.length >= memberCap) {
+      return true;
+    }
+    if (isTech) {
+      if (!planHasCapability(effectivePlan, "field.technicians")) return true;
+      const maxTech = planLimit(effectivePlan, "max_technicians");
+      const techCurrent = occupiedRoleKeys.filter(
+        (r) => r === "technician" || r === "founding_technician",
+      ).length;
+      if (maxTech > 0 && techCurrent >= maxTech) return true;
+    }
+    return false;
+  }
+
+  if (isTech && !planHasCapability(effectivePlan, "field.technicians")) {
+    return true;
+  }
   const bucket = seatBucket(inviteRole);
   if (!bucket) return false;
-  const row = seatUsage(planKey, occupiedRoleKeys).find((item) => item.key === bucket);
-  if (!row || row.unlimited) return false;
-  return row.current >= row.limit;
+  const usageRow = seatUsage(effectivePlan, occupiedRoleKeys, extras).find((item) => item.key === bucket);
+  if (!usageRow || usageRow.unlimited) return false;
+  return usageRow.current >= usageRow.limit || (usageRow.remaining != null && usageRow.remaining <= 0);
 }
 
 const BYTES_PER_GB = 1024 ** 3;

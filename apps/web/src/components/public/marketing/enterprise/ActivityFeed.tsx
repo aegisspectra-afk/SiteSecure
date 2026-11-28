@@ -26,7 +26,7 @@ export function ActivityFeed({ compact = false }: { compact?: boolean }) {
     <div className={`mkt-feed${compact ? " is-compact" : ""}`}>
       <div className="mkt-feed-head">
         <div>
-          <h3 className="m-0 text-base font-semibold">פיד פעילות</h3>
+          <h3 className="m-0 text-base font-semibold">פעילות אחרונה</h3>
           {!compact ? <p className="mkt-demo-badge mt-2">{DEMO_BADGE}</p> : null}
         </div>
         <div className="mkt-xp-tabs" role="tablist" aria-label="סינון לפי סוג אירוע">
@@ -58,7 +58,7 @@ export function ActivityFeed({ compact = false }: { compact?: boolean }) {
       {items.length ? (
         <ul className="mkt-demo-feed" aria-labelledby={`${baseId}-list`}>
           <span id={`${baseId}-list`} className="sr-only">
-            אירועי הדגמה מסוננים
+            פעילות אחרונה
           </span>
           {items.map((item) => (
             <li key={item.id}>

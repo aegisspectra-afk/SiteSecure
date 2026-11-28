@@ -13,6 +13,7 @@ import {
   projectStatusTone,
 } from "../../lib/project-workspace";
 import { useSession } from "../../lib/session";
+import { trackActivationMilestone } from "../../lib/marketing-analytics";
 import { resolveProjectContext, type ProjectCreateContext } from "../../lib/workflow-context";
 
 export type ProjectsListSearch = ProjectCreateContext;
@@ -141,6 +142,7 @@ export function ProjectsListPage({ search = {} }: ProjectsListPageProps) {
         source_quote_id: context.quoteId || undefined,
       }),
     onSuccess: (project) => {
+      trackActivationMilestone(workspaceId, "first_job_created", { source: "projects" });
       setCreating(false);
       setName("");
       setCreateCustomerId(context.customerId ?? "");

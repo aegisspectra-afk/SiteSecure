@@ -55,7 +55,7 @@ export function LandingBeforeAfter() {
 function WhatsAppMessyMock() {
   return (
     <div className="landing-wa" dir="rtl">
-      <header className="landing-wa-head">קבוצת ועד · סיור מצלמות</header>
+      <header className="landing-wa-head">קבוצת ועד · ביקור מצלמות</header>
       <div className="landing-wa-thread">
         <div className="landing-wa-bubble is-in">
           מישהו זוכר כמה מצלמות סיכמנו על החניה?
@@ -66,7 +66,7 @@ function WhatsAppMessyMock() {
           <time>09:14</time>
         </div>
         <div className="landing-wa-bubble is-in">
-          📷 תמונה מהסיור (3)
+          📷 תמונה מהביקור (3)
           <time>09:18</time>
         </div>
         <div className="landing-wa-bubble is-out">
@@ -103,14 +103,14 @@ function SiteSecureQuoteMock() {
           <li>
             NVR {channels} · דיסק {disk}
           </li>
-          <li>חלופות לוועד: בסיסי / מומלץ / מתקדם</li>
+          <li>אפשרויות להצעה: בסיסי / מומלץ / מתקדם</li>
         </ul>
         <div className="landing-ss-shots" aria-hidden>
           <span />
           <span />
           <span />
         </div>
-        <p className="landing-ss-foot">תמונות מהסיור מצורפות · מעקב שליחה בוואטסאפ</p>
+        <p className="landing-ss-foot">תמונות מהביקור מצורפות · מעקב שליחה בוואטסאפ</p>
       </div>
     </div>
   );

@@ -65,7 +65,7 @@ export function SecurityStatusBar({
       aria-label={he.securityBarAttention}
     >
       {content}
-      <span className="ms-auto text-sm font-medium text-action">{he.securityCenterLink}</span>
+      <span className="ms-auto text-sm font-medium text-action-text">{he.securityCenterLink}</span>
     </Link>
   );
 }
@@ -102,7 +102,7 @@ export function SecurityStatus({ signals }: { signals: SecuritySignal[] }) {
       {allHealthy ? <p className="mt-3 text-sm text-fg-muted">{he.securityAllHealthy}</p> : null}
       <Link
         to="/app/settings/security"
-        className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
       >
         {he.securityCenterLink}
       </Link>

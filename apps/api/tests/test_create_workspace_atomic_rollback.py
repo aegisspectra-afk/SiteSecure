@@ -84,12 +84,16 @@ def _load_atomic_migration_sql() -> str:
 
 
 def _set_auth_uid(cur, user_id: uuid.UUID) -> None:
-    """Best-effort auth.uid() GUC setup for local Supabase/Postgres."""
-    cur.execute("SELECT set_config('request.jwt.claim.sub', %s, true)", (str(user_id),))
+    """Best-effort auth.uid() GUC setup for local Supabase/Postgres.
+
+    Session-level (is_local=false): isolated_conn uses autocommit, so SET LOCAL / local GUCs
+    do not survive into the next statement that calls create_workspace.
+    """
+    cur.execute("SELECT set_config('request.jwt.claim.sub', %s, false)", (str(user_id),))
     claims = f'{{"sub":"{user_id}","role":"authenticated"}}'
-    cur.execute("SELECT set_config('request.jwt.claims', %s, true)", (claims,))
+    cur.execute("SELECT set_config('request.jwt.claims', %s, false)", (claims,))
     try:
-        cur.execute("SET LOCAL ROLE authenticated")
+        cur.execute("SET ROLE authenticated")
     except Exception:
         # Local plain Postgres may lack the role; auth.uid() GUC is enough when defined that way.
         pass
@@ -99,7 +103,7 @@ def _install_fail_on_second_override(cur) -> None:
     """Replace create_workspace so the 2nd required Solo override raises inside the RPC."""
     cur.execute(
         r"""
-CREATE OR REPLACE FUNCTION public.create_workspace(p_name text, p_plan_key text DEFAULT 'solo')
+CREATE OR REPLACE FUNCTION public.create_workspace(p_name text, p_plan_key text DEFAULT 'free')
 RETURNS uuid
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -119,7 +123,10 @@ BEGIN
     RAISE EXCEPTION 'INVALID_NAME';
   END IF;
 
-  v_plan := COALESCE(NULLIF(p_plan_key, ''), 'solo');
+  v_plan := COALESCE(NULLIF(p_plan_key, ''), 'free');
+  IF v_plan <> 'free' THEN
+    RAISE EXCEPTION 'INVALID_PLAN';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM public.plans WHERE key = v_plan) THEN
     RAISE EXCEPTION 'INVALID_PLAN';
   END IF;
@@ -143,7 +150,7 @@ BEGIN
   INSERT INTO public.subscriptions (workspace_id, plan_key, status)
   VALUES (v_id, v_plan, 'active');
 
-  IF v_plan = 'solo' THEN
+  IF v_plan = 'free' THEN
     FOREACH v_feature IN ARRAY ARRAY['fleet', 'ssp']::text[]
     LOOP
       IF EXISTS (
@@ -295,23 +302,49 @@ def _create_test_actor(cur, marker: str) -> uuid.UUID:
 
 
 def _cleanup_actor(cur, user_id: uuid.UUID, names: list[str]) -> None:
-    for name in names:
-        cur.execute("SELECT id FROM public.workspaces WHERE name = %s", (name,))
-        for (wid,) in cur.fetchall():
-            cur.execute("DELETE FROM public.workspaces WHERE id = %s", (str(wid),))
-    cur.execute("DELETE FROM public.profiles WHERE id = %s", (str(user_id),))
+    # Bypass protect_last_owner / FK side-effects on disposable isolated rows.
     try:
-        cur.execute("DELETE FROM auth.users WHERE id = %s", (str(user_id),))
+        cur.execute("SET session_replication_role = replica")
+    except Exception:
+        pass
+    try:
+        for name in names:
+            cur.execute("SELECT id FROM public.workspaces WHERE name = %s", (name,))
+            for (wid,) in cur.fetchall():
+                cur.execute("DELETE FROM public.workspaces WHERE id = %s", (str(wid),))
+        cur.execute("DELETE FROM public.profiles WHERE id = %s", (str(user_id),))
+        try:
+            cur.execute("DELETE FROM auth.users WHERE id = %s", (str(user_id),))
+        except Exception:
+            pass
+    finally:
+        try:
+            cur.execute("SET session_replication_role = DEFAULT")
+        except Exception:
+            pass
+
+
+def _clear_auth(cur) -> None:
+    try:
+        cur.execute("RESET ROLE")
+    except Exception:
+        pass
+    try:
+        cur.execute("SELECT set_config('request.jwt.claim.sub', '', false)")
+        cur.execute("SELECT set_config('request.jwt.claims', '', false)")
     except Exception:
         pass
 
 
 def _call_create_workspace(cur, user_id: uuid.UUID, name: str, plan_key: str) -> uuid.UUID:
     _set_auth_uid(cur, user_id)
-    cur.execute("SELECT public.create_workspace(%s, %s)", (name, plan_key))
-    row = cur.fetchone()
-    assert row and row[0], "create_workspace returned empty"
-    return uuid.UUID(str(row[0]))
+    try:
+        cur.execute("SELECT public.create_workspace(%s, %s)", (name, plan_key))
+        row = cur.fetchone()
+        assert row and row[0], "create_workspace returned empty"
+        return uuid.UUID(str(row[0]))
+    finally:
+        _clear_auth(cur)
 
 
 def _get_last_workspace_id(cur, user_id: uuid.UUID) -> uuid.UUID | None:
@@ -361,6 +394,14 @@ def harness(isolated_conn) -> Iterator[dict]:
             "SELECT pg_get_functiondef('public.create_workspace(text,text)'::regprocedure)"
         )
         original_def = cur.fetchone()[0]
+        cur.execute(
+            "SELECT 1 FROM public.plan_features WHERE plan_key = 'free' AND feature_key = 'fleet'"
+        )
+        had_free_fleet = cur.fetchone() is not None
+        cur.execute(
+            "SELECT 1 FROM public.plan_features WHERE plan_key = 'free' AND feature_key = 'ssp'"
+        )
+        had_free_ssp = cur.fetchone() is not None
         actor = _create_test_actor(cur, marker)
         # Baseline plan rows used by tests (do not assume SSP exists).
         _ensure_feature(cur, "fleet")
@@ -377,6 +418,8 @@ def harness(isolated_conn) -> Iterator[dict]:
         "actor": actor,
         "names": names,
         "original_def": original_def,
+        "had_free_fleet": had_free_fleet,
+        "had_free_ssp": had_free_ssp,
         "fk_dropped": False,
     }
     try:
@@ -402,8 +445,14 @@ def harness(isolated_conn) -> Iterator[dict]:
                 except Exception:
                     pass
             _cleanup_actor(cur, state["actor"], state["names"])
-            # Restore solo ssp absence preference is fine; re-ensure fleet for other local work.
-            _ensure_plan_feature(cur, "free", "fleet")
+            if state.get("had_free_fleet"):
+                _ensure_plan_feature(cur, "free", "fleet")
+            else:
+                _delete_plan_feature(cur, "free", "fleet")
+            if state.get("had_free_ssp"):
+                _ensure_plan_feature(cur, "free", "ssp")
+            else:
+                _delete_plan_feature(cur, "free", "ssp")
 
 
 def test_second_override_failure_rolls_back_fully(harness):
@@ -467,7 +516,11 @@ def test_success_solo_seeds_eligible_overrides_enabled_false(harness):
             (str(ws_id),),
         )
         rows = cur.fetchall()
-        assert rows == [("fleet", False), ("ssp", False)]
+        by_key = {r[0]: r[1] for r in rows}
+        assert by_key.get("fleet") is False
+        assert by_key.get("ssp") is False
+        # workforce may also be default-off when present in free plan_features.
+        assert all(enabled is False for enabled in by_key.values())
 
         assert _get_last_workspace_id(cur, actor) == ws_id
         assert _count_named(cur, "workspace_settings", workspace_id=ws_id) == 1
@@ -476,7 +529,7 @@ def test_success_solo_seeds_eligible_overrides_enabled_false(harness):
 
 
 def test_success_without_ssp_in_plan_features(harness):
-    """SSP absent from Solo plan_features: create succeeds; only fleet override seeded."""
+    """SSP absent from Free plan_features: create succeeds; fleet override seeded; no ssp."""
     conn = harness["conn"]
     actor = harness["actor"]
     ws_name = f"atomic-nossp-{harness['marker']}"
@@ -503,14 +556,16 @@ def test_success_without_ssp_in_plan_features(harness):
             (str(ws_id),),
         )
         rows = cur.fetchall()
-        assert rows == [("fleet", False)]
-        assert "ssp" not in {r[0] for r in rows}
+        by_key = {r[0]: r[1] for r in rows}
+        assert by_key.get("fleet") is False
+        assert "ssp" not in by_key
+        assert all(enabled is False for enabled in by_key.values())
 
 
 def test_plan_eligible_missing_registry_rolls_back(harness):
     """plan_features row without features registry → PRODUCT_DEFAULTS_UNAVAILABLE + full rollback.
 
-    Requires temporarily dropping the plan_features→features FK (isolated DB only).
+    C1 schema may omit plan_features→features FK; orphan plan_features rows are enough.
     """
     conn = harness["conn"]
     actor = harness["actor"]
@@ -523,21 +578,7 @@ def test_plan_eligible_missing_registry_rolls_back(harness):
         _ensure_plan_feature(cur, "free", "fleet")
         _delete_plan_feature(cur, "free", "ssp")
 
-        cur.execute(
-            """
-            SELECT conname FROM pg_constraint
-            WHERE conrelid = 'public.plan_features'::regclass
-              AND contype = 'f'
-              AND pg_get_constraintdef(oid) ILIKE '%feature_key%features%'
-            """
-        )
-        fk = cur.fetchone()
-        assert fk, "expected plan_features.feature_key FK"
-        fk_name = fk[0]
-        cur.execute(f"ALTER TABLE public.plan_features DROP CONSTRAINT {fk_name}")
-        harness["fk_dropped"] = True
-
-        # Keep plan_features.fleet, remove features.fleet
+        # Keep plan_features.fleet, remove features.fleet (orphan eligibility row).
         cur.execute("DELETE FROM public.features WHERE key = 'fleet'")
         cur.execute(
             "SELECT 1 FROM public.plan_features WHERE plan_key='free' AND feature_key='fleet'"
@@ -559,21 +600,13 @@ def test_plan_eligible_missing_registry_rolls_back(harness):
         _assert_no_residue_for_name(cur, ws_name)
         assert _get_last_workspace_id(cur, actor) == before
 
-        # Repair registry + FK for cleanup / other tests
+        # Repair registry for cleanup / other tests
         _ensure_feature(cur, "fleet")
         _ensure_plan_feature(cur, "free", "fleet")
-        cur.execute(
-            f"""
-            ALTER TABLE public.plan_features
-              ADD CONSTRAINT {fk_name}
-              FOREIGN KEY (feature_key) REFERENCES public.features(key) ON DELETE CASCADE
-            """
-        )
-        harness["fk_dropped"] = False
 
 
 def test_non_solo_does_not_seed_solo_default_overrides(harness):
-    """Non-Solo plan keeps original behavior: no fleet/ssp default-off overrides from this logic."""
+    """C1: self-serve create_workspace rejects non-free plans (Business is platform-provisioned)."""
     conn = harness["conn"]
     actor = harness["actor"]
     ws_name = f"atomic-biz-{harness['marker']}"
@@ -581,27 +614,13 @@ def test_non_solo_does_not_seed_solo_default_overrides(harness):
 
     with conn.cursor() as cur:
         cur.execute(harness["original_def"])
-        # Even if business includes fleet, Solo default-off block must not run.
         _ensure_feature(cur, "fleet")
         _ensure_plan_feature(cur, "business", "fleet")
 
-        ws_id = _call_create_workspace(cur, actor, ws_name, "business")
-
-        cur.execute(
-            """
-            SELECT feature_key, enabled
-            FROM public.workspace_feature_overrides
-            WHERE workspace_id = %s AND feature_key IN ('fleet', 'ssp')
-            """,
-            (str(ws_id),),
-        )
-        assert cur.fetchall() == []
-
-        cur.execute(
-            "SELECT plan_key FROM public.subscriptions WHERE workspace_id = %s",
-            (str(ws_id),),
-        )
-        assert cur.fetchone()[0] == "business"
+        with pytest.raises(Exception) as exc:
+            _call_create_workspace(cur, actor, ws_name, "business")
+        assert "INVALID_PLAN" in str(exc.value)
+        _assert_no_residue_for_name(cur, ws_name)
 
 
 # ---------------------------------------------------------------------------

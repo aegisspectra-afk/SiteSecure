@@ -111,7 +111,12 @@ describe("DASH-5 QuotePipeline", () => {
     // D1: open/approved values are shown once, in the hero balance, not again here.
     expect(screen.queryByText(he.snapshotOpenValue)).not.toBeInTheDocument();
     expect(screen.queryByText(/84,200/)).not.toBeInTheDocument();
-    expect(document.querySelectorAll(".ops-quote-pipeline-count.ltr-meta").length).toBeGreaterThan(0);
+    const counts = screen.getAllByTestId("pipeline-station-count");
+    expect(counts.length).toBeGreaterThan(0);
+    for (const count of counts) {
+      expect(count).toHaveAttribute("dir", "ltr");
+      expect(count.className).toContain("tabular-nums");
+    }
   });
 
   it("links stages to real Quotes tabs only", () => {

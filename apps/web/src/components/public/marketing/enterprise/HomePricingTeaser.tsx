@@ -8,96 +8,120 @@ import {
   type CatalogPlan,
 } from "../../../../lib/public-pricing";
 import { trackMarketingEvent } from "../../../../lib/marketing-analytics";
+import { saveSignupIntent } from "../../../../lib/signup-intent";
 import { MARKETING_ROUTES } from "./marketing-routes";
 
-function priceLine(plan: CatalogPlan): { price: string; caption: string } {
-  if (plan.commercial?.custom_pricing) {
-    return { price: "בהתאמה", caption: "תמחור מותאם" };
-  }
+/* Home presentation only — prices, limits and highlights come from the catalog (packages/authz). */
+const PLAN_COPY: Record<string, { subtitle: string; cta: string }> = {
+  free: { subtitle: "להתחיל לנהל את העסק בצורה מסודרת.", cta: "התחילו בחינם" },
+  pro: { subtitle: "לעסק קטן שרוצה לעבוד בצורה מקצועית.", cta: "התחילו עם Pro" },
+  business: { subtitle: "לנהל צוות טכנאים, שיבוץ ושטח.", cta: "עברו ל-Business" },
+  enterprise: { subtitle: "לארגונים גדולים ולדרישות מותאמות.", cta: "דברו איתנו" },
+};
+
+const RECOMMENDED = "pro";
+
+function priceLine(plan: CatalogPlan): { price: string; caption: string; launch: boolean } {
   const display = planDisplayBaseIls(plan);
+  if (plan.commercial?.custom_pricing || display == null) {
+    return { price: "בהתאמה", caption: "תמחור מותאם לארגון", launch: false };
+  }
+  if (display === 0) return { price: formatIls(0), caption: "ללא עלות", launch: false };
   const regular = planRegularBaseIls(plan);
-  if (display == null) return { price: "בהתאמה", caption: "תמחור מותאם" };
   const launch = billingPublic().pro_launch_active && regular != null && display < regular;
   return {
     price: formatIls(display),
-    caption: launch
-      ? `חוסכים ₪${regular! - display} בחודש · נעלו את מחיר ההשקה`
-      : "לחודש לפני מע״מ",
+    caption: launch ? `לחודש לפני מע״מ · מחיר השקה (רגיל ${formatIls(regular)})` : "לחודש לפני מע״מ",
+    launch,
   };
 }
 
 export function HomePricingTeaser() {
   const plans = catalogPlansOrdered();
+  const primaryPlans = plans.filter((p) => p.key !== "enterprise");
+  const enterprisePlan = plans.find((p) => p.key === "enterprise");
   const vat = billingPublic().vat_note_he;
 
   return (
-    <div className="mkt-home-pricing">
-      <header className="mkt-ip-header">
-        <h2 className="mkt-h2">תמחור שקוף</h2>
-        <p className="mkt-lede">ארבעה מסלולים. מתחילים בחינם ומשדרגים כשצריך.</p>
-        <p className="mt-2 m-0 text-sm text-[var(--mkt-muted)]">{vat}</p>
-      </header>
-
-      <div className="mkt-ip-cards" role="list">
-        {plans.map((plan) => {
+    <div className="mkt-hp-pricing">
+      <div className="mkt-ip-cards-3 mkt-hp-plans" role="list">
+        {primaryPlans.map((plan) => {
           const line = priceLine(plan);
-          const featured = plan.key === "business";
+          const copy = PLAN_COPY[plan.key];
+          const recommended = plan.key === RECOMMENDED;
           return (
             <article
               key={plan.key}
               role="listitem"
-              className={`mkt-ip-card${featured ? " is-featured" : ""}`}
+              className={`mkt-hp-plan${recommended ? " is-recommended" : ""}`}
+              aria-labelledby={`plan-${plan.key}`}
             >
-              {featured ? <span className="mkt-ip-badge">מומלץ לצוותים</span> : null}
-              {plan.key === "pro" && billingPublic().pro_launch_active ? (
-                <span className="mkt-ip-badge mkt-ip-badge-launch">מחיר השקה</span>
-              ) : null}
-              <span className="mkt-ip-card-name">{plan.label_he}</span>
-              <span className="mkt-ip-card-price">{line.price}</span>
-              <span className="mkt-ip-card-period">{line.caption}</span>
-              <span className="mkt-ip-card-audience">{plan.commercial?.audience_he}</span>
-              <ul className="mkt-ip-card-highlights">
-                {(plan.commercial?.highlights_he ?? []).slice(0, 3).map((h) => (
+              <div className="mkt-hp-plan-head">
+                <h3 id={`plan-${plan.key}`} className="mkt-hp-plan-name">
+                  {plan.label_he}
+                </h3>
+                {recommended ? <span className="mkt-hp-plan-badge">מומלץ</span> : null}
+                {line.launch ? <span className="mkt-hp-plan-badge is-launch">מחיר השקה</span> : null}
+              </div>
+              <p className="mkt-hp-plan-price">
+                <strong>{line.price}</strong>
+                <span>{line.caption}</span>
+              </p>
+              <p className="mkt-hp-plan-sub">{copy?.subtitle ?? plan.commercial?.audience_he}</p>
+              <ul className="mkt-hp-checks is-compact">
+                {(plan.commercial?.highlights_he ?? []).slice(0, 4).map((h) => (
                   <li key={h}>{h}</li>
                 ))}
               </ul>
-              <div className="mkt-ip-card-cta">
-                {plan.key === "enterprise" ? (
-                  <Link
-                    to={MARKETING_ROUTES.contact}
-                    search={{ topic: "enterprise" }}
-                    className="mkt-btn mkt-btn-primary"
-                    onClick={() =>
-                      trackMarketingEvent("demo_start", { from: "home_pricing", plan: plan.key })
-                    }
-                  >
-                    {plan.commercial?.cta_he ?? "דברו איתנו"}
-                  </Link>
-                ) : (
-                  <Link
-                    to={MARKETING_ROUTES.register}
-                    search={{ plan: plan.key }}
-                    className="mkt-btn mkt-btn-primary"
-                    onClick={() =>
-                      trackMarketingEvent("signup_start", { from: "home_pricing", plan: plan.key })
-                    }
-                  >
-                    {plan.commercial?.cta_he ?? (plan.key === "free" ? "התחילו עכשיו" : "שדרגו")}
-                  </Link>
-                )}
-              </div>
+              <Link
+                to={MARKETING_ROUTES.register}
+                search={{ plan: plan.key }}
+                className={`mkt-btn ${recommended ? "mkt-btn-primary" : "mkt-btn-secondary"} mkt-hp-plan-cta`}
+                onClick={() => {
+                  saveSignupIntent({ plan_key: plan.key, source_path: "/" });
+                  trackMarketingEvent("signup_start", { from: "home_pricing", plan: plan.key });
+                }}
+              >
+                {copy?.cta ?? plan.commercial?.cta_he ?? "בחרו במסלול"}
+              </Link>
             </article>
           );
         })}
       </div>
 
-      <Link
-        to={MARKETING_ROUTES.pricing}
-        className="mkt-btn mkt-btn-secondary mt-8"
-        onClick={() => trackMarketingEvent("pricing_view", { from: "home_pricing" })}
-      >
-        למחירון המלא
-      </Link>
+      {enterprisePlan ? (
+        <aside className="mkt-hp-enterprise" aria-label="מסלול Enterprise">
+          <div className="min-w-0">
+            <h3 className="mkt-hp-plan-name">{enterprisePlan.label_he}</h3>
+            <p className="mkt-hp-plan-sub">{PLAN_COPY.enterprise!.subtitle}</p>
+            <p className="mkt-hp-enterprise-list">
+              {(enterprisePlan.commercial?.highlights_he ?? []).slice(0, 4).join(" · ")}
+            </p>
+          </div>
+          <Link
+            to={MARKETING_ROUTES.contact}
+            search={{ topic: "enterprise" }}
+            className="mkt-btn mkt-btn-secondary shrink-0"
+            onClick={() => {
+              saveSignupIntent({ plan_key: enterprisePlan.key, source_path: "/" });
+              trackMarketingEvent("demo_start", { from: "home_pricing", plan: enterprisePlan.key });
+            }}
+          >
+            {PLAN_COPY.enterprise!.cta}
+          </Link>
+        </aside>
+      ) : null}
+
+      <div className="mkt-hp-pricing-foot">
+        <p>{vat} ללא חיוב מקוון כרגע — מתחילים בחינם ומתאמים שדרוג מול הצוות רק כשצריך.</p>
+        <Link
+          to={MARKETING_ROUTES.pricing}
+          className="mkt-hp-link"
+          onClick={() => trackMarketingEvent("pricing_view", { from: "home_pricing" })}
+        >
+          להשוואה המלאה ולמחשבון המשתמשים
+        </Link>
+      </div>
     </div>
   );
 }

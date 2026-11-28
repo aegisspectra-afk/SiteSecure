@@ -8,7 +8,7 @@ export function InteractiveWorkflow() {
 
   return (
     <div className="mkt-wf">
-      <ol className="mkt-wf-track" aria-label="רצף עבודה">
+      <ol className="mkt-wf-track" aria-label="תהליך עבודה">
         {WORKFLOW_DETAIL.map((s, i) => (
           <li key={s.key}>
             <button

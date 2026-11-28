@@ -14,12 +14,17 @@ def test_public_pricing_matches_catalog():
     res = client.get("/api/v1/public/pricing")
     assert res.status_code == 200
     body = res.json()
-    assert body["billing"]["annual_bonus_months"] == 2
+    assert body["billing"]["annual_bonus_months"] == 0
+    assert body["billing"]["pro_launch_active"] is True
+    assert len(body["billing"]["extra_seat_tiers"]) == 4
     keys = [p["key"] for p in body["plans"]]
     assert keys == ["free", "pro", "business", "enterprise"]
     pro = next(p for p in body["plans"] if p["key"] == "pro")
     assert pro["commercial"]["monthly_ils_before_vat"] == 129
-    assert pro["annual_monthly_ils_before_vat"] == round((129 * 12) / 14)
+    assert pro["display_monthly_ils_before_vat"] == 99
+    assert pro["regular_monthly_ils_before_vat"] == 129
+    assert pro["allows_extra_seats"] is True
+    assert "annual_monthly_ils_before_vat" not in pro
 
 
 def test_public_cctv_storage_calculate():

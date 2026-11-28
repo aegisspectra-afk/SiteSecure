@@ -167,7 +167,7 @@ export function MobileMoreSheet({
             <span className="truncate">{displayName}</span>
             {isBeta ? <BetaBadge /> : null}
           </p>
-          {email ? <p className="mt-0.5 truncate text-xs text-fg-muted">{email}</p> : null}
+          {email ? <p className="mt-0.5 truncate text-caption text-fg-muted">{email}</p> : null}
         </div>
         <div className="flex shrink-0 gap-1">
           {canSettings ? (
@@ -229,7 +229,7 @@ export function MobileMoreSheet({
           <div className="mcc-workspace" aria-label={`${he.navWorkspace}: ${workspaceName}`}>
             <span className="min-w-0 flex-1 text-start">
               <span className="block truncate text-sm font-semibold text-fg">{workspaceName}</span>
-              {meta ? <span className="mt-0.5 block truncate text-xs text-fg-muted">{meta}</span> : null}
+              {meta ? <span className="mt-0.5 block truncate text-caption text-fg-muted">{meta}</span> : null}
             </span>
             <ChevronLeft className="size-4 shrink-0 text-fg-muted" aria-hidden />
           </div>

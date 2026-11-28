@@ -7,6 +7,7 @@ import { QuoteDocument } from "../../../../components/quotes/document/QuoteDocum
 import { QuoteShareDialog } from "../../../../components/quotes/QuoteShareDialog";
 import { SendQuoteConfirm } from "../../../../components/quotes/SendQuoteConfirm";
 import { he } from "../../../../i18n/he";
+import { planHasCapability } from "@site-secure/authz";
 import { can } from "../../../../lib/can";
 import { canSendWithGaps, partitionGaps } from "../../../../lib/quote-cpq";
 import { downloadAndOpenPdf, downloadBlob } from "../../../../lib/download-blob";
@@ -303,11 +304,17 @@ function QuotePreviewBody() {
         url={publicUrl}
         customerName={doc.customer?.display_name || undefined}
         onClose={() => setShareOpen(false)}
-        whatsappDisabled={!whatsappPhoneOk}
-        onWhatsApp={() => {
-          setShareOpen(false);
-          void onWhatsApp();
-        }}
+        whatsappDisabled={!whatsappPhoneOk || !planHasCapability(membership?.plan_key, "comms.whatsapp")}
+        whatsappUpgradeLocked={!planHasCapability(membership?.plan_key, "comms.whatsapp")}
+        workspaceId={workspaceId}
+        onWhatsApp={
+          planHasCapability(membership?.plan_key, "comms.whatsapp")
+            ? () => {
+                setShareOpen(false);
+                void onWhatsApp();
+              }
+            : undefined
+        }
       />
       <SendQuoteConfirm
         open={confirmSend}

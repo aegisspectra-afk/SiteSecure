@@ -60,6 +60,9 @@ pnpm-lock.yaml
 .env*
 !.env.example
 !.env.demo.local.example
+# Cloud credentials (repo copy or C:\ssq\.env.cloud.local) — never commit
+.env.cloud.local
+**/.env.cloud.local
 # Durability / Gate 10B backup vault (never commit)
 _backup_vault/
 apps/api/scripts/durability/.vault/

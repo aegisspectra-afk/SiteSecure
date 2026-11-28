@@ -1,15 +1,19 @@
 import { Button, Checkbox } from "@site-secure/ui";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { z } from "zod";
 import { he } from "../i18n/he";
 import { getRememberDevice, setRememberDevice } from "../lib/remember-device";
-import { AuthAlert, AuthField, AuthForm, PasswordField, useAuthExperience } from "./auth";
+import { AuthAlert, AuthField, AuthForm, PasswordField } from "./auth";
 
 const schema = z.object({
   email: z.string().email(he.invalidEmail),
   password: z.string().min(1, he.required),
 });
+
+function focusField(id: string) {
+  document.getElementById(id)?.focus();
+}
 
 export function LoginForm({
   onSubmit,
@@ -22,7 +26,6 @@ export function LoginForm({
   error?: string | null;
   loading?: boolean;
 }) {
-  const { setPasswordScan } = useAuthExperience();
   const [mode, setMode] = useState<"password" | "unit">("password");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -31,10 +34,10 @@ export function LoginForm({
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string; code?: string }>({});
   const busy = Boolean(loading);
 
-  useEffect(() => {
-    setPasswordScan(password.length);
-    return () => setPasswordScan(0);
-  }, [password, setPasswordScan]);
+  function switchMode(next: "password" | "unit") {
+    setMode(next);
+    setFieldErrors({});
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -43,20 +46,22 @@ export function LoginForm({
       const code = unitCode.replace(/[\s_-]/g, "").trim();
       if (code.length < 8) {
         setFieldErrors({ code: he.required });
+        focusField("unit-code");
         return;
       }
       setFieldErrors({});
       await onSubmitUnit?.(code);
       return;
     }
-    const parsed = schema.safeParse({ email, password });
+    const parsed = schema.safeParse({ email: email.trim(), password });
     if (!parsed.success) {
       const next: { email?: string; password?: string } = {};
       for (const issue of parsed.error.issues) {
         const key = issue.path[0];
-        if (key === "email" || key === "password") next[key] = issue.message;
+        if ((key === "email" || key === "password") && !next[key]) next[key] = issue.message;
       }
       setFieldErrors(next);
+      focusField(next.email ? "email" : "password");
       return;
     }
     setFieldErrors({});
@@ -65,107 +70,90 @@ export function LoginForm({
   }
 
   return (
-    <AuthForm
-      onSubmit={handleSubmit}
-      aria-busy={busy || undefined}
-      className={
-        error || fieldErrors.email || fieldErrors.password || fieldErrors.code
-          ? "auth-login-form ss-auth-shake gap-5"
-          : "auth-login-form gap-5"
-      }
-    >
-      <div className="flex flex-col gap-4">
-        {onSubmitUnit ? (
-          <div className="flex gap-2">
-            <Button
-              type="button"
-              variant={mode === "password" ? "pill" : "secondary"}
-              disabled={busy}
-              onClick={() => setMode("password")}
-            >
-              {he.loginPrimary}
-            </Button>
-            <Button
-              type="button"
-              variant={mode === "unit" ? "pill" : "secondary"}
-              disabled={busy}
-              onClick={() => setMode("unit")}
-            >
-              {he.sspUnitLoginToggle}
-            </Button>
-          </div>
-        ) : null}
-        {mode === "unit" && onSubmitUnit ? (
-          <AuthField
-            id="unit-code"
-            name="unit-code"
-            label={he.sspUnitCodeLabel}
-            autoComplete="one-time-code"
-            appearance="comfortable"
-            ltr
-            value={unitCode}
-            onChange={(ev) => setUnitCode(ev.target.value)}
-            error={fieldErrors.code}
-            disabled={busy}
-            hint={he.sspUnitLoginHint}
-          />
-        ) : (
-          <>
+    <AuthForm onSubmit={handleSubmit} aria-busy={busy || undefined} className="auth-login-form gap-5">
+      {mode === "unit" && onSubmitUnit ? (
         <AuthField
-          id="email"
-          name="email"
-          label={he.email}
-          type="email"
-          autoComplete="email"
-          appearance="comfortable"
+          id="unit-code"
+          name="unit-code"
+          label={he.sspUnitCodeLabel}
+          autoComplete="one-time-code"
+          autoCapitalize="characters"
+          spellCheck={false}
+          enterKeyHint="go"
           ltr
-          value={email}
-          onChange={(ev) => setEmail(ev.target.value)}
-          error={fieldErrors.email}
+          value={unitCode}
+          onChange={(ev) => setUnitCode(ev.target.value)}
+          error={fieldErrors.code}
           disabled={busy}
+          hint={he.sspUnitLoginHint}
         />
-        <PasswordField
-          id="password"
-          name="password"
-          label={he.password}
-          autoComplete="current-password"
-          appearance="comfortable"
-          value={password}
-          onChange={(ev) => setPassword(ev.target.value)}
-          error={fieldErrors.password}
-          disabled={busy}
-        />
-        <Link
-          to="/forgot-password"
-          className="auth-forgot-link self-start text-sm text-fg-muted transition-colors duration-150 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-        >
-          {he.loginSecondaryForgot}
-        </Link>
-        <Checkbox
-          id="remember"
-          name="remember"
-          label={he.rememberMe}
-          checked={remember}
-          onChange={(ev) => setRemember(ev.target.checked)}
-          disabled={busy}
-          className="accent-action"
-        />
-          </>
-        )}
-      </div>
+      ) : (
+        <>
+          <AuthField
+            id="email"
+            name="email"
+            label={he.email}
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            autoCapitalize="none"
+            spellCheck={false}
+            enterKeyHint="next"
+            ltr
+            value={email}
+            onChange={(ev) => setEmail(ev.target.value)}
+            error={fieldErrors.email}
+            disabled={busy}
+          />
+          <PasswordField
+            id="password"
+            name="password"
+            label={he.password}
+            autoComplete="current-password"
+            enterKeyHint="go"
+            value={password}
+            onChange={(ev) => setPassword(ev.target.value)}
+            error={fieldErrors.password}
+            disabled={busy}
+          />
+          <div className="flex flex-wrap items-center justify-between gap-x-4">
+            <Checkbox
+              id="remember"
+              name="remember"
+              label={he.rememberMe}
+              checked={remember}
+              onChange={(ev) => setRemember(ev.target.checked)}
+              disabled={busy}
+            />
+            <Link to="/forgot-password" className="auth-link auth-link-tap">
+              {he.loginSecondaryForgot}
+            </Link>
+          </div>
+        </>
+      )}
 
       {error ? <AuthAlert>{error}</AuthAlert> : null}
 
       <Button
         type="submit"
-        variant="pill"
+        size="lg"
         loading={busy}
         loadingLabel={he.authenticating}
-        disabled={busy}
-        className="auth-cta w-full"
+        className="w-full"
       >
         {mode === "unit" ? he.sspUnitLoginSubmit : he.loginPrimary}
       </Button>
+
+      {onSubmitUnit ? (
+        <button
+          type="button"
+          className="auth-link auth-link-tap self-center"
+          disabled={busy}
+          onClick={() => switchMode(mode === "unit" ? "password" : "unit")}
+        >
+          {mode === "unit" ? he.sspUnitLoginBack : he.sspUnitLoginToggle}
+        </button>
+      ) : null}
     </AuthForm>
   );
 }

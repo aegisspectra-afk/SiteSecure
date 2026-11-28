@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 
 from app.config import get_settings
 from app.main import app
-from tests.test_d1_dashboard_live import _owner_workspace, _svc, _svc_insert
+from tests.test_d1_dashboard_live import _owner_workspace, _set_plan, _svc, _svc_insert
 from tests.test_ssp_c5_e2e_connection import _auth, _create_local_user, _password_grant, _snippet
 
 pytestmark = pytest.mark.live
@@ -49,6 +49,7 @@ def _num() -> str:
 def world(settings):
     s, api = settings, TestClient(app)
     owner, ws = _owner_workspace(s, api, "demo1")
+    _set_plan(s, ws, "business")
     a_id, a_tok = _member(s, ws, "technician")
     b_id, b_tok = _member(s, ws, "technician")
     _, mgr_tok = _member(s, ws, "manager")

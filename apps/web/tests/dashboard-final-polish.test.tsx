@@ -93,12 +93,14 @@ describe("DASH-7/8/9 final polish shell", () => {
         countsReady
       />,
     );
-    expect(container.querySelector(".ops-dashboard-dash12.ops-dashboard-final")).toBeTruthy();
-    expect(container.querySelector(".ops-command-primary.is-dash-final")).toBeTruthy();
-    expect(container.querySelector(".ops-command-secondary.is-dash-final")).toBeTruthy();
-    expect(container.querySelector(".ops-qa.is-dash6")).toBeTruthy();
-    expect(container.querySelector(".ops-quote-pipeline.is-dash5")).toBeTruthy();
-    expect(container.querySelector(".ops-recent-panel.is-dash5")).toBeTruthy();
-    expect(container.querySelectorAll(".ltr-meta").length).toBeGreaterThan(0);
+    const root = container.querySelector("[data-testid='dashboard']");
+    expect(root).toHaveAttribute("data-layout", "zones");
+    expect(root?.className).toContain("@container");
+    expect(container.querySelector("[data-testid='dash-zone-ops']")).toBeTruthy();
+    expect(container.querySelector("[data-testid='dash-zone-commercial']")).toBeTruthy();
+    expect(container.querySelector("[data-testid='dash-quick-actions']")).toBeTruthy();
+    expect(container.querySelector("[data-testid='quote-pipeline']")).toBeTruthy();
+    expect(container.querySelector("[data-testid='recent-quotes']")).toBeTruthy();
+    expect(container.querySelectorAll("[dir='ltr']").length).toBeGreaterThan(0);
   });
 });

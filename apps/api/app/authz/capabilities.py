@@ -25,6 +25,7 @@ PLAN_CAPABILITIES: tuple[str, ...] = (
     "quotes.profitability",
 )
 
+_ORDERED_PLANS: tuple[str, ...] = ("free", "pro", "business", "enterprise")
 _UPGRADE_MSG = "היכולת אינה כלולה בתוכנית — שדרגו כדי להמשיך"
 
 
@@ -50,10 +51,19 @@ def plan_capability_enabled(plan_key: str | None, capability_key: str) -> bool:
     return False
 
 
+def required_plan_for_capability(capability_key: str) -> str | None:
+    """Lowest commercial plan in catalog.json that enables capability_key."""
+    for plan in _ORDERED_PLANS:
+        if plan_capability_enabled(plan, capability_key):
+            return plan
+    return None
+
+
 def evaluate_capability(ctx: AuthzContext, capability_key: str) -> Decision:
     plan_key = normalize_plan_key(getattr(ctx, "plan_key", None))
     if plan_capability_enabled(plan_key, capability_key):
         return Decision(True)
+    required_plan = required_plan_for_capability(capability_key)
     return Decision(
         False,
         "PLAN_LIMIT_REACHED",
@@ -64,7 +74,8 @@ def evaluate_capability(ctx: AuthzContext, capability_key: str) -> Decision:
             "capability_key": capability_key,
             "plan_key": plan_key,
             "upgrade_required": True,
-            "required_plan_hint": "pro" if capability_key.startswith(("quotes.alternatives", "branding.", "comms.", "quotes.sales")) else "business",
+            "required_plan": required_plan,
+            "required_plan_hint": required_plan or "business",
             "message": "שדרג",
             "hint": "שדרג",
         },
@@ -81,7 +92,7 @@ def require_capability(ctx: AuthzContext, capability_key: str) -> None:
 def capability_matrix() -> dict[str, dict[str, bool]]:
     """plan_key → capability → enabled (tests / billing UI)."""
     out: dict[str, dict[str, bool]] = {}
-    for plan in ("free", "pro", "business", "enterprise"):
+    for plan in _ORDERED_PLANS:
         out[plan] = {cap: plan_capability_enabled(plan, cap) for cap in PLAN_CAPABILITIES}
     return out
 

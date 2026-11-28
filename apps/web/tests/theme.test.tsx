@@ -52,15 +52,20 @@ beforeEach(() => {
 });
 
 describe("theme helpers", () => {
-  it("scopes fixed brand-dark to auth/marketing paths, not homepage or app shells", () => {
+  it("scopes fixed brand-dark to legal/public paths, not homepage, auth, onboarding, invitations or app shells", () => {
     expect(isBrandDarkPath("/")).toBe(false);
-    expect(isBrandDarkPath("/login")).toBe(true);
-    expect(isBrandDarkPath("/register")).toBe(true);
-    expect(isBrandDarkPath("/forgot-password")).toBe(true);
-    expect(isBrandDarkPath("/reset-password")).toBe(true);
-    expect(isBrandDarkPath("/verify-email")).toBe(true);
-    expect(isBrandDarkPath("/onboarding")).toBe(true);
-    expect(isBrandDarkPath("/invite/abc")).toBe(true);
+    expect(isBrandDarkPath("/login")).toBe(false);
+    expect(isBrandDarkPath("/register")).toBe(false);
+    expect(isBrandDarkPath("/forgot-password")).toBe(false);
+    expect(isBrandDarkPath("/reset-password")).toBe(false);
+    expect(isBrandDarkPath("/verify-email")).toBe(false);
+    expect(isBrandDarkPath("/login/")).toBe(false);
+    expect(isBrandDarkPath("/onboarding")).toBe(false);
+    expect(isBrandDarkPath("/onboarding/")).toBe(false);
+    expect(isBrandDarkPath("/invite/abc")).toBe(false);
+    expect(isBrandDarkPath("/portal/invite/abc")).toBe(false);
+    expect(isBrandDarkPath("/invite")).toBe(true);
+    expect(isBrandDarkPath("/portal")).toBe(true);
     expect(isBrandDarkPath("/legal/privacy")).toBe(true);
     expect(isBrandDarkPath("/app")).toBe(false);
     expect(isBrandDarkPath("/app/dashboard")).toBe(false);
@@ -83,9 +88,43 @@ describe("theme helpers", () => {
     expect(document.documentElement.style.colorScheme).toBe("dark");
   });
 
-  it("paints a dark html canvas on auth routes without forcing html.dark", () => {
+  it("lets the auth screens and onboarding follow theme mode without ss-brand-dark", () => {
     mockScheme(false);
+    window.history.replaceState({}, "", "/onboarding");
+    applyDocumentTheme("light");
+    expect(document.documentElement.classList.contains("ss-brand-dark")).toBe(false);
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(document.documentElement.style.colorScheme).toBe("light");
+
     window.history.replaceState({}, "", "/login");
+    applyDocumentTheme("light");
+    expect(document.documentElement.classList.contains("ss-brand-dark")).toBe(false);
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(document.documentElement.style.colorScheme).toBe("light");
+
+    applyDocumentTheme("dark");
+    expect(document.documentElement.classList.contains("ss-brand-dark")).toBe(false);
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(document.documentElement.style.colorScheme).toBe("dark");
+  });
+
+  it("lets invitation acceptance follow theme mode without ss-brand-dark", () => {
+    mockScheme(false);
+    for (const invitePath of ["/invite/abc", "/portal/invite/abc"]) {
+      window.history.replaceState({}, "", invitePath);
+      applyDocumentTheme("light");
+      expect(document.documentElement.classList.contains("ss-brand-dark")).toBe(false);
+      expect(document.documentElement.classList.contains("dark")).toBe(false);
+      expect(document.documentElement.style.colorScheme).toBe("light");
+      applyDocumentTheme("dark");
+      expect(document.documentElement.classList.contains("ss-brand-dark")).toBe(false);
+      expect(document.documentElement.classList.contains("dark")).toBe(true);
+    }
+  });
+
+  it("paints a dark html canvas on legal pages without forcing html.dark", () => {
+    mockScheme(false);
+    window.history.replaceState({}, "", "/legal/privacy");
     applyDocumentTheme("light");
     expect(document.documentElement.classList.contains("ss-brand-dark")).toBe(true);
     expect(document.documentElement.classList.contains("dark")).toBe(false);
@@ -212,6 +251,7 @@ describe("theme boot", () => {
     expect(boot).toContain('classList.toggle("dark"');
     expect(boot).toContain("ss-brand-dark");
     expect(boot).toContain("isBrandDarkPath");
+    expect(boot).toContain('var THEMED_AUTH_PREFIXES = ["/invite/", "/portal/invite/"]');
     expect(boot.indexOf("site-secure-theme")).toBeLessThan(boot.indexOf('src="/src/main.tsx"') === -1 ? boot.length : boot.indexOf('src="/src/main.tsx"'));
     expect(html).toContain('meta name="color-scheme"');
     expect(html).toContain("html.ss-brand-dark");
@@ -273,25 +313,27 @@ describe("dark color system", () => {
     path.resolve(__dirname, "../../../packages/design-system/src/tokens.css"),
     "utf8",
   );
-  const dark = css.slice(css.indexOf(".dark {"), css.indexOf(".auth-root"));
+  const dark = css.slice(css.indexOf(".dark {"), css.indexOf("html.ss-brand-dark {"));
   const theme = css.slice(css.indexOf("@theme {"), css.indexOf(":root {"));
 
-  it("keeps light brand primary and uses graphite layers in dark, not black or full white ink", () => {
+  it("keeps light brand primary and uses navy layers in dark, not black or full white ink", () => {
     expect(theme).toContain("--color-action: #0b6bcb");
-    expect(dark).toContain("--color-bg-0: #0b0d10");
-    expect(dark).toContain("--color-bg-nav: #11151a");
-    expect(dark).toContain("--color-bg-1: #171c22");
-    expect(dark).toContain("--color-bg-2: #1c2229");
-    expect(dark).toContain("--color-bg: #11151a");
-    expect(dark).toContain("--color-border: #29313a");
+    expect(dark).toContain("--color-bg-0: #0b1220");
+    expect(dark).toContain("--color-bg-nav: #111c2e");
+    expect(dark).toContain("--color-bg-1: #131f33");
+    expect(dark).toContain("--color-bg-2: #17243a");
+    expect(dark).toContain("--color-bg: #111c2e");
+    expect(dark).toContain("--color-border: #243550");
     expect(dark).toContain("--color-fg: #f4f7fa");
-    expect(dark).toContain("--color-fg-muted: #929ba6");
-    expect(dark).toContain("--color-fg-subtle: #6b7380");
+    expect(dark).toContain("--color-fg-muted: #a9b8cc");
+    expect(dark).toContain("--color-fg-subtle: #8b9bb0");
     expect(dark).toContain("--color-action: #0b6bcb");
+    expect(theme).toContain("--color-action-text: var(--color-action)");
+    expect(dark).toMatch(/--color-action-text:\s*color-mix\(in srgb, var\(--color-action\) 60%, var\(--color-fg\)\)/);
     expect(dark).not.toMatch(/--color-bg-0:\s*#000/);
     expect(dark).not.toMatch(/--color-fg:\s*#fff(?:fff)?\b/i);
     expect(dark).not.toMatch(/--color-bg-0:\s*#111827/);
-    const layers = ["#0b0d10", "#11151a", "#171c22", "#1c2229"];
+    const layers = ["#0b1220", "#111c2e", "#131f33", "#17243a"];
     expect(new Set(layers).size).toBe(layers.length);
   });
 
@@ -304,6 +346,47 @@ describe("dark color system", () => {
     expect(dark).toContain("--color-tech: #22d3ee");
     expect(dark).not.toMatch(/--color-bg-0:\s*#3dbe8c/);
     expect(dark).not.toMatch(/--color-bg-1:\s*#0b6bcb/);
+  });
+
+  it("keeps dark bg-subtle visibly distinct from bg-1 / bg-2 without being excessive, light unchanged", () => {
+    const hex = (src: string, name: string) => {
+      const m = src.match(new RegExp(`${name}:\\s*#([0-9a-f]{6})\\b`, "i"));
+      if (!m) throw new Error(`token ${name} not found as a hex value`);
+      return [0, 2, 4].map((i) => parseInt(m[1].slice(i, i + 2), 16));
+    };
+    const lum = ([r, g, b]: number[]) => {
+      const f = (v: number) => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    const ratio = (a: number[], b: number[]) => {
+      const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+      return (hi + 0.05) / (lo + 0.05);
+    };
+
+    // Light mode: unchanged recessed fill.
+    expect(theme).toContain("--color-bg-subtle: #f4f6f9");
+
+    // Dark mode: built from existing tokens (no new hex), 5% ink into bg-1.
+    const m = dark.match(/--color-bg-subtle:\s*color-mix\(in srgb,\s*var\(--color-fg\)\s*(\d+)%,\s*var\(--color-bg-1\)\)/);
+    expect(m, "dark bg-subtle must be a color-mix of fg into bg-1").not.toBeNull();
+    expect(dark).not.toMatch(/--color-bg-subtle:\s*#131f33/i);
+    const pct = Number(m![1]) / 100;
+    const fg = hex(dark, "--color-fg");
+    const bg1 = hex(dark, "--color-bg-1");
+    const bg2 = hex(dark, "--color-bg-2");
+    const bg0 = hex(dark, "--color-bg-0");
+    const subtle = bg1.map((v, i) => Math.round(v * (1 - pct) + fg[i] * pct));
+
+    expect(subtle).not.toEqual(bg1);
+    expect(ratio(subtle, bg1)).toBeGreaterThanOrEqual(1.1); // distinguishable on a card
+    expect(ratio(subtle, bg2)).toBeGreaterThanOrEqual(1.05); // …and on a popover
+    expect(ratio(subtle, bg1)).toBeLessThan(1.4); // not excessively contrasty
+    // Layer order of the base surfaces is intact: bg-0 < bg-1 < bg-2.
+    expect(lum(bg0)).toBeLessThan(lum(bg1));
+    expect(lum(bg1)).toBeLessThan(lum(bg2));
   });
 
   it("maps chrome to flat page surfaces and popovers to elevated surfaces", () => {

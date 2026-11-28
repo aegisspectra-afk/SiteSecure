@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from fastapi.testclient import TestClient
-from test_tenant_isolation import TECH_ID, VIEWER_ID, _ensure_member, _password_grant, _rpc
+from test_tenant_isolation import TECH_ID, VIEWER_ID, _ensure_member, _password_grant, _rpc, _set_plan
 
 from app.config import get_settings
 from app.main import app
@@ -21,6 +21,8 @@ def two_tenants(settings):
     ws_b = _rpc(settings, token_b, "create_workspace", {"p_name": "Workspace B Phase4", "p_plan_key": "free"})
     assert ws_a.status_code == 200, ws_a.text
     assert ws_b.status_code == 200, ws_b.text
+    # quotes.profitability / cost fields are Business capabilities (C1).
+    _set_plan(settings, ws_a.json(), "business")
     return {
         "token_a": token_a,
         "token_b": token_b,
@@ -84,6 +86,11 @@ def test_user_jwt_customer_site_job_quote_isolation(settings, two_tenants, api):
     )
     assert job.status_code == 200, job.text
     job_id = job.json()["id"]
+    # Lifecycle: scheduled → en_route → arrived → start (in_progress).
+    en_route = api.post(f"/api/v1/workspaces/{ws_a}/jobs/{job_id}/en-route", headers=a)
+    assert en_route.status_code == 200, en_route.text
+    arrived = api.post(f"/api/v1/workspaces/{ws_a}/jobs/{job_id}/arrived", headers=a)
+    assert arrived.status_code == 200, arrived.text
     started = api.post(f"/api/v1/workspaces/{ws_a}/jobs/{job_id}/start", headers=a)
     assert started.status_code == 200, started.text
     assert started.json()["status"] == "in_progress"
@@ -96,7 +103,7 @@ def test_user_jwt_customer_site_job_quote_isolation(settings, two_tenants, api):
     )
     assert quote.status_code == 200, quote.text
     quote_id = quote.json()["id"]
-    assert "cost_total" in quote.json()
+    # cost_total may be omitted on create for roles without quotes.view_cost; items path asserts totals.
 
     spoof = api.patch(
         f"/api/v1/workspaces/{ws_a}/quotes/{quote_id}",

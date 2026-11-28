@@ -38,7 +38,7 @@ def _plan_limit_from_response(res: httpx.Response) -> ApiError | None:
     if current is not None:
         details["current"] = current
     return ApiError(
-        403,
+        409,
         "PLAN_LIMIT_REACHED",
         messages.get(resource or "", MESSAGES["PLAN_LIMIT_REACHED"]),
         details,

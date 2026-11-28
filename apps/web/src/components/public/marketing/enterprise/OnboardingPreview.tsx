@@ -17,7 +17,7 @@ const STEPS = [
   },
   {
     title: "הגדרת חברה",
-    body: "מזינים פרטי עסק בסיסיים ומוכנים לעבודה.",
+    body: "מזינים פרטי עסק בסיסיים ומתחילים לעבוד.",
     cta: { label: "התחילו בחינם", href: MARKETING_ROUTES.register },
   },
   {
@@ -36,7 +36,7 @@ export function OnboardingPreview() {
   return (
     <div className="mkt-onboard">
       <div className="mkt-onboard-chrome">
-        <p className="m-0 text-sm font-semibold">תצוגת הצטרפות</p>
+        <p className="m-0 text-sm font-semibold">הצטרפות</p>
         <span className="mkt-demo-badge">{DEMO_BADGE}</span>
       </div>
       <div className="mkt-onboard-body">

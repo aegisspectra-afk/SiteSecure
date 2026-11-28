@@ -73,6 +73,54 @@ export async function parseApiResponse<T>(res: Response): Promise<T> {
   return json as T;
 }
 
+export type OnboardingStepDraftId =
+  | "profile"
+  | "workspace"
+  | "business_vat"
+  | "payment_terms"
+  | "catalog"
+  | "first_customer"
+  | "first_quote";
+
+export type OnboardingDraft = {
+  step?: OnboardingStepDraftId;
+  full_name?: string;
+  workspace_id?: string;
+  workspace_name?: string;
+  business_type?: string;
+  specialties?: string[];
+  team_size?: string | number;
+  vat_percent?: number;
+  timezone?: string;
+  payment_terms?: string;
+  intended_plan_key?: string;
+  intended_extra_seats?: number;
+  idempotency_key?: string;
+  customer_id?: string;
+  catalog_imported?: boolean;
+  skipped_steps?: string[];
+  preferences?: Record<string, unknown>;
+  updated_at?: string;
+};
+
+export type WorkspaceOnboardingMetadata = {
+  step?: "business_vat" | "payment_terms" | "catalog" | "first_customer" | "first_quote";
+  specialties?: string[];
+  team_size?: string | number;
+  payment_terms_saved?: boolean;
+  catalog_imported?: boolean;
+  catalog_count?: number;
+  first_customer_id?: string;
+  first_quote_id?: string;
+  skipped_steps?: string[];
+  intended_plan_key?: string;
+  intended_extra_seats?: number;
+  preferences?: Record<string, unknown>;
+  updated_at?: string;
+  completed_at?: string;
+  completed_by?: string;
+};
+
 export type SessionMembership = {
   workspace_id: string;
   workspace_name: string;
@@ -84,6 +132,9 @@ export type SessionMembership = {
   plan_key: string;
   features: string[];
   permissions?: string[];
+  onboarding_completed?: boolean;
+  onboarding_completed_at?: string | null;
+  onboarding_metadata?: WorkspaceOnboardingMetadata;
   is_beta?: boolean;
   beta_program?: string | null;
   /** DEMO-6: demo workspace — banner + hide SSP/Workforce/knowledge/portal. */
@@ -100,6 +151,7 @@ export type SessionResponse = {
     locale: string;
     last_workspace_id: string | null;
     recognition_badges?: string[];
+    onboarding_draft?: OnboardingDraft;
   } | null;
   memberships: SessionMembership[];
   has_workspace: boolean;
@@ -114,6 +166,9 @@ export type WorkspaceOut = {
   timezone: string | null;
   vat_percent: number | null;
   business_type?: string | null;
+  onboarding_completed?: boolean;
+  onboarding_completed_at?: string | null;
+  onboarding_metadata?: WorkspaceOnboardingMetadata;
   is_beta?: boolean;
   beta_program?: string | null;
   beta_enrolled_at?: string | null;
@@ -2066,9 +2121,15 @@ export type WorkspaceUsageMeter = {
   label_he: string;
   current: number;
   limit: number;
+  included_limit?: number | null;
+  extra_seats?: number;
   unlimited: boolean;
+  remaining?: number | null;
   unit: string;
   at_limit: boolean;
+  capability_enabled?: boolean;
+  capability_unavailable?: boolean;
+  capability_key?: string | null;
   occupants?: UsageOccupant[];
   detail_he?: string | null;
 };
@@ -2078,6 +2139,10 @@ export type WorkspaceUsage = {
   plan_key: string;
   active_members: number;
   pending_invites: number;
+  extra_seats?: number;
+  included_members?: number | null;
+  max_members?: number | null;
+  remaining_seats?: number | null;
   meters: WorkspaceUsageMeter[];
 };
 
@@ -2503,6 +2568,13 @@ export function createApiClient(opts: {
     platformHome: () => request<PlatformHomeResponse>("/api/v1/platform/home"),
     patchMe: (body: { full_name?: string; phone?: string; locale?: string }) =>
       request("/api/v1/me", { method: "PATCH", body: JSON.stringify(body) }),
+    getOnboardingDraft: () =>
+      request<{ onboarding_draft: OnboardingDraft }>("/api/v1/me/onboarding-draft"),
+    patchOnboardingDraft: (body: OnboardingDraft & { clear?: boolean }) =>
+      request<{ onboarding_draft: OnboardingDraft }>("/api/v1/me/onboarding-draft", {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
     setActiveWorkspace: (workspaceId: string) =>
       request<ActiveWorkspaceResponse>("/api/v1/me/active-workspace", {
         method: "PUT",
@@ -2515,9 +2587,23 @@ export function createApiClient(opts: {
         method: "PUT",
         body: JSON.stringify(body),
       }),
-    createWorkspace: (body: { name: string; plan_key?: string; business_type?: string }) =>
+    createWorkspace: (
+      body: {
+        name: string;
+        plan_key?: string;
+        business_type?: string;
+        onboarding?: boolean;
+        intended_plan_key?: string;
+        intended_extra_seats?: number;
+        onboarding_metadata?: Record<string, unknown>;
+      },
+      requestOpts?: { idempotencyKey?: string },
+    ) =>
       request<WorkspaceOut>("/api/v1/workspaces", {
         method: "POST",
+        headers: requestOpts?.idempotencyKey
+          ? { "Idempotency-Key": requestOpts.idempotencyKey }
+          : undefined,
         body: JSON.stringify(body),
       }),
     patchWorkspace: (
@@ -2527,6 +2613,46 @@ export function createApiClient(opts: {
       request<WorkspaceOut>(`/api/v1/workspaces/${workspaceId}`, {
         method: "PATCH",
         body: JSON.stringify(body),
+      }),
+    patchWorkspaceOnboarding: (
+      workspaceId: string,
+      body: {
+        step?: "business_vat" | "payment_terms" | "catalog" | "first_customer" | "first_quote";
+        name?: string;
+        timezone?: string;
+        vat_percent?: number;
+        business_type?: string;
+        specialties?: string[];
+        team_size?: string | number;
+        payment_terms_saved?: boolean;
+        catalog_imported?: boolean;
+        catalog_count?: number;
+        first_customer_id?: string;
+        first_quote_id?: string;
+        skipped_steps?: string[];
+        preferences?: Record<string, unknown>;
+      },
+    ) =>
+      request<WorkspaceOut>(`/api/v1/workspaces/${workspaceId}/onboarding`, {
+        method: "PATCH",
+        body: JSON.stringify(body),
+      }),
+    completeWorkspaceOnboarding: (
+      workspaceId: string,
+      body?: {
+        name?: string;
+        timezone?: string;
+        vat_percent?: number;
+        business_type?: string;
+        specialties?: string[];
+        team_size?: string | number;
+        skipped_steps?: string[];
+        preferences?: Record<string, unknown>;
+      },
+    ) =>
+      request<WorkspaceOut>(`/api/v1/workspaces/${workspaceId}/onboarding/complete`, {
+        method: "POST",
+        body: JSON.stringify(body ?? {}),
       }),
     getWorkspace: (workspaceId: string) => request<WorkspaceOut>(`/api/v1/workspaces/${workspaceId}`),
     /** attention: "full" returns every attention item (unified "show all" list). */

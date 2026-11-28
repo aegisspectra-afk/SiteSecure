@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import type { DashboardResponse } from "@site-secure/api-client";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -22,12 +22,18 @@ vi.mock("@tanstack/react-router", () => ({
     to,
     children,
     className,
+    ...rest
   }: {
     to: string;
     children: ReactNode;
     className?: string;
+    [key: string]: unknown;
   }) => (
-    <a href={to} className={className}>
+    <a
+      href={to}
+      className={className}
+      {...Object.fromEntries(Object.entries(rest).filter(([key]) => key.startsWith("data-")))}
+    >
       {children}
     </a>
   ),
@@ -133,23 +139,35 @@ describe("module destinations", () => {
 });
 
 describe("OpsDashboard", () => {
-  it("empty low-data workspace: Hero, Quick Actions, Today empty, Setup — no KPI wall", () => {
+  it("empty low-data workspace: Hero, Quick Actions, Today empty, WorkspaceSetup & NextBestAction", () => {
     render(
-      <OpsDashboard data={emptyDash} roleKey="owner" features={["crm", "quotes", "jobs"]} customerCount={0} countsReady />,
+      <OpsDashboard
+        data={emptyDash}
+        roleKey="owner"
+        features={["crm", "quotes", "jobs"]}
+        customerCount={0}
+        countsReady
+        workspaceName="לוי מערכות מיגון"
+      />,
     );
     expect(screen.queryByRole("heading", { name: he.dashboardTitleShort })).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: he.setupPendingLabel })).toBeInTheDocument();
-    expect(screen.getByText(he.activationCompactLead)).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: he.nextActionTitle })).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: he.setupTitle })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: he.nextActionTitle })).toBeInTheDocument();
+    expect(screen.getByText(he.nextActionPreviewTitle)).toBeInTheDocument();
+    expect(screen.getByText(he.dashboardFirstTimeWelcome)).toBeInTheDocument();
+    expect(screen.queryByText(he.commandQuiet)).not.toBeInTheDocument();
+    expect(screen.getByText("לוי מערכות מיגון")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: he.todayTitle })).toBeInTheDocument();
     expect(screen.getByText(he.todayRestDay)).toBeInTheDocument();
+    expect(screen.getByText(he.todayEmptyWhy)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: he.todayEmptyNextCta })).toHaveAttribute("href", "/app/projects");
     expect(screen.getByLabelText(he.dashQuickActionsAria)).toBeInTheDocument();
     // Phase 1B.4.1: no isolated +יצירה — create lives in Quick Actions only.
     expect(screen.queryByRole("button", { name: he.dashCreate })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: he.recentQuotesTitle })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: he.quotePipelineTitle })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(he.dashboardKpiLabel)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: he.activationContinue })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: he.nextActionCreateQuote })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "פרויקט חדש" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "קריאת שירות" })).not.toBeInTheDocument();
     expect(screen.queryByText(/revenue/i)).not.toBeInTheDocument();
@@ -161,13 +179,32 @@ describe("OpsDashboard", () => {
     expect(screen.queryByText("פתחו את מרכז האבטחה")).not.toBeInTheDocument();
   });
 
+  it("hides empty dispatch board when workspace has zero jobs", () => {
+    render(
+      <OpsDashboard
+        data={{
+          ...emptyDash,
+          ops_board: { technicians: [], jobs_today: 0, unassigned_today: 0, unassigned_open: 0 },
+        }}
+        roleKey="owner"
+        features={["crm", "quotes", "jobs"]}
+        customerCount={0}
+        countsReady
+      />,
+    );
+    expect(screen.queryByTestId("ops-board")).not.toBeInTheDocument();
+    expect(screen.queryByText("כל העבודות הפתוחות משובצות")).not.toBeInTheDocument();
+  });
+
   it("low-data desktop workbench pairs Today with setup rail", () => {
     const { container } = render(
       <OpsDashboard data={emptyDash} roleKey="owner" features={["crm", "quotes", "jobs"]} customerCount={0} countsReady />,
     );
-    expect(container.querySelector(".ops-command-workbench.is-low-data")).toBeTruthy();
-    expect(container.querySelector(".ops-command-rail .ops-setup-strip.is-panel")).toBeTruthy();
-    expect(container.querySelector(".ops-command-hero.is-composed")).toBeTruthy();
+    expect(container.querySelector("[data-testid='dashboard']")).toHaveAttribute("data-layout", "workbench");
+    const workbench = screen.getByTestId("dash-workbench");
+    expect(within(workbench).getByTestId("dash-rail")).toBeInTheDocument();
+    expect(within(workbench).getByTestId("dash-today")).toBeInTheDocument();
+    expect(screen.getByTestId("dash-hero")).toBeInTheDocument();
   });
 
   it("does not surface developer security health on the operational dashboard", () => {
@@ -197,9 +234,8 @@ describe("OpsDashboard", () => {
         workspaceStatus="active"
       />,
     );
-    expect(screen.getByRole("button", { name: he.activationContinue })).toBeInTheDocument();
-    expect(screen.getByText(he.activationCompactLead)).toBeInTheDocument();
-    // Phase 1B.4: Quick Actions may expose customer create; activation still owns the primary continue CTA.
+    expect(screen.getByRole("button", { name: he.nextActionCreateQuote })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: he.setupTitle })).toBeInTheDocument();
     expect(screen.queryByText(he.nextActionInvite)).not.toBeInTheDocument();
   });
 
@@ -215,8 +251,8 @@ describe("OpsDashboard", () => {
     );
     expect(screen.queryByText(he.inviteUser)).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: he.setupTitle })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: he.activationContinue })).toBeInTheDocument();
-    expect(screen.getByText(he.activationCompactLead)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: he.nextActionCreateQuote })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: he.nextActionTitle })).toBeInTheDocument();
   });
 
   it("shows a compact usage warning only when a meter is near or over limit", () => {
@@ -420,7 +456,7 @@ describe("OpsDashboard", () => {
     );
     expect(screen.queryByRole("heading", { name: he.activationTitle })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: he.quotePipelineTitle })).toBeInTheDocument();
-    expect(document.querySelector(".ops-command-balance")?.getAttribute("href")).toContain("/app/analytics");
+    expect(screen.getByTestId("dash-balance").getAttribute("href")).toContain("/app/analytics");
     expect(screen.getByText(he.quotePipelineStages.draft)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: he.usageThresholdMeterFull("משתמשים במשרד") })).toBeInTheDocument();
     expect(screen.queryByText(he.nextActionInvite)).not.toBeInTheDocument();
@@ -428,7 +464,7 @@ describe("OpsDashboard", () => {
     expect(screen.queryByText(/Margin/i)).not.toBeInTheDocument();
   });
 
-  it("shows activation card for empty workspace instead of invite-first setup", () => {
+  it("shows setup checklist and next best action for empty workspace instead of invite-first setup", () => {
     render(
       <OpsDashboard
         data={emptyDash}
@@ -439,9 +475,9 @@ describe("OpsDashboard", () => {
         memberCount={1}
       />,
     );
-    expect(screen.getByRole("heading", { name: he.setupPendingLabel })).toBeInTheDocument();
-    expect(screen.getByText(he.activationCompactLead)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: he.activationContinue })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: he.setupTitle })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: he.nextActionTitle })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: he.nextActionCreateQuote })).toBeInTheDocument();
     expect(screen.getByText(he.uxPercent(33))).toBeInTheDocument();
     expect(screen.queryByText(he.nextActionInvite)).not.toBeInTheDocument();
   });
@@ -457,6 +493,7 @@ describe("OpsDashboard", () => {
         memberCount={2}
       />,
     );
+    expect(screen.queryByRole("heading", { name: he.setupTitle })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: he.activationTitle })).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: he.activationTitleWithCustomer })).not.toBeInTheDocument();
   });
@@ -479,14 +516,14 @@ describe("OpsDashboard", () => {
         countsReady
       />,
     );
-    expect(screen.getByRole("heading", { name: he.setupPendingLabel })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: he.nextActionTitle })).toBeInTheDocument();
     expect(screen.getByText(he.activationCreateCustomerTitle)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: he.activationCreateCustomer })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: he.activationCta })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: he.activationContinue })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: he.nextActionCreateQuote })).not.toBeInTheDocument();
   });
 
-  it("hides the setup ring after onboarding steps are actually done", () => {
+  it("keeps setup checklist while quote is pending and hides attention queue", () => {
     render(
       <OpsDashboard
         data={emptyDash}
@@ -498,9 +535,7 @@ describe("OpsDashboard", () => {
         workspaceStatus="active"
       />,
     );
-    expect(screen.queryByRole("heading", { name: he.setupTitle })).not.toBeInTheDocument();
-    // Still pre-quote: compact setup strip, not attention queue.
-    expect(screen.getByRole("heading", { name: he.setupPendingLabel })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: he.setupTitle })).toBeInTheDocument();
     expect(screen.getByText(he.activationTitleWithCustomer)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: he.commandTitle })).not.toBeInTheDocument();
   });
@@ -785,7 +820,7 @@ describe("OpsDashboard", () => {
     expect(screen.queryByRole("heading", { name: he.commandTitle })).not.toBeInTheDocument();
     expect(screen.queryByText(he.commandQuietBody)).not.toBeInTheDocument();
     expect(screen.queryByText(he.dashboardTitleShort)).not.toBeInTheDocument();
-    expect(document.querySelector(".ops-command-balance")?.getAttribute("href")).toContain("/app/analytics");
+    expect(screen.getByTestId("dash-balance").getAttribute("href")).toContain("/app/analytics");
   });
 });
 

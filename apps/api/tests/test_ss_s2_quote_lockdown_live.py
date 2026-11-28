@@ -110,6 +110,16 @@ def env(settings):
     assert ws_a.status_code == 200, ws_a.text
     assert ws_b.status_code == 200, ws_b.text
     ws_a_id, ws_b_id = ws_a.json()["id"], ws_b.json()["id"]
+    # C1 Free quota_quotes=10 + profitability/alternatives gates — S2 needs Business.
+    for ws_id in (ws_a_id, ws_b_id):
+        plan = httpx.patch(
+            f"{s.supabase_url}/rest/v1/subscriptions",
+            headers={**_svc_headers(s), "Prefer": "return=minimal"},
+            params={"workspace_id": f"eq.{ws_id}"},
+            json={"plan_key": "business", "status": "active"},
+            timeout=30,
+        )
+        assert plan.status_code in {200, 204}, plan.text
     member = httpx.post(
         f"{s.supabase_url}/rest/v1/workspace_memberships",
         headers={**_svc_headers(s), "Prefer": "return=minimal"},

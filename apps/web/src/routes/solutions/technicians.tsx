@@ -11,8 +11,8 @@ const origin = typeof window !== "undefined" ? window.location.origin : "https:/
 
 function Page() {
   usePublicSeo({
-    title: "פתרון לטכנאים עצמאיים — SITE SECURE",
-    description: "הצעות מחיר, סיור באתר ומסירה — לטכנאי עצמאי בלי לנהל חמש תוכנות.",
+    title: "לטכנאים עצמאיים — SITE SECURE",
+    description: "הצעות מחיר, ביקור באתר ומסמך מסירה — לטכנאי עצמאי.",
     canonical: `${origin}/solutions/technicians`,
   });
   return (
@@ -20,7 +20,7 @@ function Page() {
       <section className="mkt-dark mkt-section">
         <div className="mkt-container">
           <h1 className="mkt-h1">לטכנאים עצמאיים</h1>
-          <p className="mkt-lede">מהצעה ראשונה ועד תעודת מסירה — מסלול Free מתאים להתחלה מסודרת.</p>
+          <p className="mkt-lede">מהצעה ראשונה ועד מסמך מסירה — מסלול Free מתאים להתחלה.</p>
         </div>
       </section>
       <section className="mkt-section">

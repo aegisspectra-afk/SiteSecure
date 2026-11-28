@@ -27,11 +27,11 @@ export function LandingCctvHeroCalc() {
 
   return (
     <div className="landing-cctv-calc" dir="rtl">
-      <p className="landing-cctv-calc-kicker">מחשבון אחסון CCTV · חי</p>
+      <p className="landing-cctv-calc-kicker">מחשבון אחסון CCTV</p>
 
       <label className="landing-cctv-calc-field">
         <span className="landing-cctv-calc-label">
-          מצלמות <strong>{input.cameraCount}</strong>
+          מספר מצלמות <strong>{input.cameraCount}</strong>
         </span>
         <input
           type="range"
@@ -41,11 +41,15 @@ export function LandingCctvHeroCalc() {
           aria-label="מספר מצלמות"
           onChange={(ev) => setInput({ ...input, cameraCount: Number(ev.target.value) })}
         />
+        <span className="landing-cctv-calc-range" aria-hidden>
+          <span>1</span>
+          <span>64</span>
+        </span>
       </label>
 
       <label className="landing-cctv-calc-field">
         <span className="landing-cctv-calc-label">
-          ימי הקלטה <strong>{input.retentionDays}</strong>
+          ימי שמירה <strong>{input.retentionDays}</strong>
         </span>
         <input
           type="range"
@@ -55,6 +59,10 @@ export function LandingCctvHeroCalc() {
           aria-label="ימי הקלטה"
           onChange={(ev) => setInput({ ...input, retentionDays: Number(ev.target.value) })}
         />
+        <span className="landing-cctv-calc-range" aria-hidden>
+          <span>1</span>
+          <span>90</span>
+        </span>
       </label>
 
       <fieldset className="landing-cctv-calc-res">
@@ -76,31 +84,41 @@ export function LandingCctvHeroCalc() {
 
       <div className="landing-cctv-calc-out" aria-live="polite">
         {ok ? (
-          <ul className="landing-cctv-calc-metrics">
-            <li>
-              <span>נפח</span>
-              <strong>{formatTbWithUnit(result.storage.requiredTb ?? 0)}</strong>
-            </li>
-            <li>
-              <span>דיסק</span>
-              <strong>{formatDiskWithUnit(result.hdd.driveCount, result.hdd.recommendedTbPerDrive)}</strong>
-            </li>
-            <li>
-              <span>NVR</span>
-              <strong>{formatChannelsHe(result.recorder.channels)}</strong>
-            </li>
-          </ul>
+          <>
+            <p className="landing-cctv-calc-primary">
+              <span>נפח אחסון משוער</span>
+              <strong>
+                <bdi>{formatTbWithUnit(result.storage.requiredTb ?? 0)}</bdi>
+              </strong>
+            </p>
+            <ul className="landing-cctv-calc-metrics">
+              <li>
+                <span>דיסק מומלץ</span>
+                <strong>
+                  <bdi>{formatDiskWithUnit(result.hdd.driveCount, result.hdd.recommendedTbPerDrive)}</bdi>
+                </strong>
+              </li>
+              <li>
+                <span>ערוצי NVR</span>
+                <strong>
+                  <bdi>{formatChannelsHe(result.recorder.channels)}</bdi>
+                </strong>
+              </li>
+            </ul>
+          </>
         ) : (
           <p className="landing-cctv-calc-pending">בדקו את ערכי הקלט</p>
         )}
       </div>
+
+      <p className="landing-cctv-calc-assume">הערכה לפי הקלטה רציפה וקידוד H.265.</p>
 
       <Link
         to="/register"
         className="landing-cctv-calc-cta"
         onClick={() => savePublicCctvDraft(draftPayload)}
       >
-        הפוך להצעת מחיר
+        יצירת הצעת מחיר
       </Link>
     </div>
   );

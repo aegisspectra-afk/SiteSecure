@@ -520,7 +520,7 @@ def test_viewer_cannot_invoke_commit_rpc(settings, tenants):
 
 
 def test_fresh_workspace_golden_rule_empty_products(settings, tenants):
-    """New workspace: hierarchy taxonomy allowed; zero seeded products."""
+    """New workspace: hierarchy + starter catalog (Q2/B7); no supplier taxonomy pollution."""
     from test_tenant_isolation import _rpc
 
     name = f"Golden Empty {uuid.uuid4().hex[:6]}"
@@ -540,7 +540,14 @@ def test_fresh_workspace_golden_rule_empty_products(settings, tenants):
         params={"limit": 100, "include_inactive": "true"},
     )
     assert products.status_code == 200, products.text
-    assert products.json()["items"] == []
+    items_p = products.json()["items"]
+    # seed_starter_catalog + B7 maintenance SKU — intentional platform seed, not supplier import.
+    assert len(items_p) >= 15, items_p
+    assert all(
+        (p.get("sku") or "").startswith("SS-")
+        or (p.get("metadata") or {}).get("starter_catalog") == "v1"
+        for p in items_p
+    )
     cats = api.get(f"/api/v1/workspaces/{ws}/catalog/categories", headers=a)
     assert cats.status_code == 200
     items = cats.json()["items"]

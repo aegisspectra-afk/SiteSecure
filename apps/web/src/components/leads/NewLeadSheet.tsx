@@ -33,7 +33,8 @@ import {
   type NewLeadSiteMode,
 } from "../../lib/new-lead";
 import { he } from "../../i18n/he";
-import { planQuotaMessage } from "../../lib/plan-quota";
+import { planQuotaNotice, type PlanQuotaNotice } from "../../lib/plan-quota";
+import { PlanQuotaAlert } from "../billing/PlanQuotaAlert";
 import { QuoteFlowSheet } from "../quotes/quote-creation/QuoteFlowSheet";
 
 const EMPTY_ADDRESS: StructuredAddress = {};
@@ -84,6 +85,7 @@ export function NewLeadSheet({
   const [nextActionAt, setNextActionAt] = useState("");
   const [notes, setNotes] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [quotaNotice, setQuotaNotice] = useState<PlanQuotaNotice | null>(null);
 
   const [cctv, setCctv] = useState<CctvRequirementDraft>({
     cameraCount: "",
@@ -255,7 +257,11 @@ export function NewLeadSheet({
       onClose();
       void navigate({ to: "/app/leads/$leadId", params: { leadId: created.id } });
     },
-    onError: (err) => setFormError(planQuotaMessage(err) ?? (err instanceof ApiClientError ? err.message : he.leadsError)),
+    onError: (err) => {
+      const notice = planQuotaNotice(err);
+      setQuotaNotice(notice);
+      setFormError(notice ? null : (err instanceof ApiClientError ? err.message : he.leadsError));
+    },
   });
 
   const canSave = canSaveNewLead({
@@ -650,7 +656,7 @@ export function NewLeadSheet({
           <Input id="lead-notes" label={he.notes} value={notes} onChange={(ev) => setNotes(ev.target.value)} />
         </section>
 
-        {formError ? <p className="text-sm text-danger">{formError}</p> : null}
+        <PlanQuotaAlert notice={quotaNotice} fallbackError={formError} workspaceId={workspaceId} />
       </div>
     </QuoteFlowSheet>
   );

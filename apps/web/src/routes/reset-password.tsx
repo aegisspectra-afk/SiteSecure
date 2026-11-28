@@ -1,4 +1,4 @@
-import { Button, ErrorState, LoadingBlock } from "@site-secure/ui";
+import { Button, LoadingBlock } from "@site-secure/ui";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useState, type FormEvent } from "react";
 import { AuthAlert, AuthFooter, AuthForm, AuthLayout, PasswordField, PasswordStrength } from "../components/auth";
@@ -11,6 +11,12 @@ export const Route = createFileRoute("/reset-password")({
   component: ResetPage,
 });
 
+const shell = {
+  title: he.resetTitle,
+  heading: he.resetTitle,
+  description: he.resetLead,
+};
+
 function ResetPage() {
   const { loading, user } = useSession();
   const navigate = useNavigate();
@@ -18,35 +24,39 @@ function ResetPage() {
   const [confirm, setConfirm] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [fieldError, setFieldError] = useState<string>();
+  const [fieldErrors, setFieldErrors] = useState<{ password?: string; confirm?: string }>({});
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (submitting) return;
     if (password.length < 8) {
-      setFieldError(he.passwordMin);
+      setFieldErrors({ password: he.passwordMin });
       setError(null);
+      document.getElementById("password")?.focus();
       return;
     }
     if (password !== confirm) {
-      setFieldError(he.passwordMismatch);
+      setFieldErrors({ confirm: he.passwordMismatch });
       setError(null);
+      document.getElementById("confirm")?.focus();
       return;
     }
-    setFieldError(undefined);
+    setFieldErrors({});
+    setError(null);
     setSubmitting(true);
     const { error: authError } = await supabase.auth.updateUser({ password });
-    setSubmitting(false);
     if (authError) {
+      setSubmitting(false);
       setError(authErrorMessage(authError.message));
       return;
     }
     await supabase.auth.signOut();
-    await navigate({ to: "/login" });
+    await navigate({ to: "/login", search: { msg: he.resetDone } });
   }
 
   if (loading) {
     return (
-      <AuthLayout title={he.resetTitle} heading={he.resetTitle} description={he.resetLead}>
+      <AuthLayout {...shell}>
         <LoadingBlock label={he.loading} />
       </AuthLayout>
     );
@@ -54,67 +64,74 @@ function ResetPage() {
 
   if (!user) {
     return (
-      <AuthLayout title={he.resetTitle} heading={he.resetTitle} description={he.resetLead}>
-        <ErrorState
-          className="px-0 py-4"
-          title={he.resetInvalid}
-          description={he.resetInvalidBody}
-          action={
-            <Button variant="pill" className="auth-cta w-full" onClick={() => void navigate({ to: "/forgot-password" })}>
-              {he.requestNewReset}
-            </Button>
-          }
-        />
+      <AuthLayout
+        {...shell}
+        heading={he.resetInvalid}
+        description={he.resetInvalidBody}
+        footer={
+          <AuthFooter
+            action={
+              <Link to="/login" className="auth-link">
+                {he.backToLogin}
+              </Link>
+            }
+          />
+        }
+      >
+        <Button size="lg" className="w-full" onClick={() => void navigate({ to: "/forgot-password" })}>
+          {he.requestNewReset}
+        </Button>
       </AuthLayout>
     );
   }
 
   return (
     <AuthLayout
-      title={he.resetTitle}
-      heading={he.resetTitle}
-      description={he.resetLead}
+      {...shell}
       footer={
         <AuthFooter
           action={
-            <Link to="/login" className="font-medium text-action hover:underline">
+            <Link to="/login" className="auth-link">
               {he.backToLogin}
             </Link>
           }
         />
       }
     >
-      <AuthForm onSubmit={onSubmit} className={error || fieldError ? "ss-auth-shake" : undefined}>
-        <PasswordField
-          id="password"
-          name="password"
-          label={he.password}
-          autoComplete="new-password"
-          appearance="comfortable"
-          value={password}
-          onChange={(ev) => setPassword(ev.target.value)}
-          error={fieldError}
-          disabled={submitting}
-        />
-        <PasswordStrength password={password} />
+      <AuthForm onSubmit={onSubmit} aria-busy={submitting || undefined} className="gap-5">
+        <div className="flex flex-col gap-3">
+          <PasswordField
+            id="password"
+            name="password"
+            label={he.password}
+            autoComplete="new-password"
+            enterKeyHint="next"
+            value={password}
+            onChange={(ev) => {
+              setPassword(ev.target.value);
+              if (fieldErrors.password) setFieldErrors({});
+            }}
+            error={fieldErrors.password}
+            disabled={submitting}
+          />
+          <PasswordStrength password={password} />
+        </div>
         <PasswordField
           id="confirm"
           name="confirm"
           label={he.passwordConfirm}
           autoComplete="new-password"
-          appearance="comfortable"
+          enterKeyHint="go"
           value={confirm}
-          onChange={(ev) => setConfirm(ev.target.value)}
+          onChange={(ev) => {
+            setConfirm(ev.target.value);
+            if (fieldErrors.confirm) setFieldErrors({});
+          }}
+          error={fieldErrors.confirm}
           disabled={submitting}
         />
         {error ? <AuthAlert>{error}</AuthAlert> : null}
-        <Button
-          type="submit"
-          variant="pill"
-          loading={submitting}
-          disabled={submitting}
-          className="auth-cta w-full"
-        >
+        <Button type="submit" size="lg" loading={submitting} loadingLabel={he.resetSaving} className="w-full">
           {he.resetPrimary}
         </Button>
       </AuthForm>

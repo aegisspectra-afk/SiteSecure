@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "@site-secure/ui";
 import { he } from "../i18n/he";
@@ -13,6 +13,7 @@ export function WorkspaceSwitcher({ collapsed = false }: { collapsed?: boolean }
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   if (memberships.length <= 1 || !active) {
     return null;
@@ -39,11 +40,21 @@ export function WorkspaceSwitcher({ collapsed = false }: { collapsed?: boolean }
   }
 
   return (
-    <div className={cn("relative", collapsed && "px-1")}>
+    <div
+      className={cn("relative", collapsed && "px-1")}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && open) {
+          event.stopPropagation();
+          setOpen(false);
+          triggerRef.current?.focus();
+        }
+      }}
+    >
       <button
+        ref={triggerRef}
         type="button"
         className={cn(
-          "flex w-full min-h-10 items-center gap-2 rounded-[var(--radius-control)] border border-border bg-bg-1 px-2.5 text-start text-sm text-fg transition-colors hover:bg-bg-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+          "flex w-full min-h-[var(--tap-target)] items-center gap-2 rounded-[var(--radius-control)] border border-border bg-bg-1 px-2.5 text-start text-body-sm text-fg transition-colors duration-[var(--duration-fast)] hover:bg-[color-mix(in_srgb,var(--color-fg)_6%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
           collapsed && "justify-center px-2",
         )}
         aria-label={he.workspaceSwitcherLabel}
@@ -63,7 +74,7 @@ export function WorkspaceSwitcher({ collapsed = false }: { collapsed?: boolean }
         <ul
           role="listbox"
           aria-label={he.workspaceSwitcherLabel}
-          className="absolute z-40 mt-1 max-h-64 w-full min-w-[12rem] overflow-auto rounded-[var(--radius-control)] border border-border bg-bg-1 py-1 shadow-md"
+          className="absolute z-40 mt-1 max-h-64 w-full min-w-[12rem] overflow-auto rounded-[var(--radius-panel)] border border-border bg-bg-1 p-1 shadow-popover"
         >
           {memberships.map((m) => {
             const selected = m.workspace_id === active.workspace_id;
@@ -73,14 +84,14 @@ export function WorkspaceSwitcher({ collapsed = false }: { collapsed?: boolean }
                 <button
                   type="button"
                   className={cn(
-                    "flex w-full flex-col gap-0.5 px-3 py-2 text-start text-sm hover:bg-bg-subtle",
-                    selected && "bg-bg-subtle",
+                    "flex min-h-[var(--tap-target)] w-full flex-col justify-center gap-0.5 rounded-[var(--radius-control)] px-3 py-2 text-start text-body-sm hover:bg-[color-mix(in_srgb,var(--color-fg)_6%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus",
+                    selected && "bg-action-subtle hover:bg-action-subtle",
                   )}
                   disabled={busy || selected}
                   onClick={() => void onSelect(m.workspace_id)}
                 >
                   <span className="font-medium text-fg">{name}</span>
-                  <span className="text-xs text-fg-muted">
+                  <span className="text-caption text-fg-muted">
                     {[planLabel(m.plan_key), roleLabel(m.role_key), selected ? he.workspaceSwitcherCurrent : null]
                       .filter(Boolean)
                       .join(" · ")}
@@ -91,7 +102,7 @@ export function WorkspaceSwitcher({ collapsed = false }: { collapsed?: boolean }
           })}
         </ul>
       ) : null}
-      {error ? <p className="mt-1 text-xs text-danger">{error}</p> : null}
+      {error ? <p className="mt-1 text-caption text-danger">{error}</p> : null}
     </div>
   );
 }

@@ -87,7 +87,7 @@ export function RingMetric({
       {title}
       <span className="text-xs text-fg-muted">{hint}</span>
       {next ? <span className="text-xs font-medium text-fg">{next}</span> : null}
-      {action ? <span className="text-sm font-medium text-action">{action}</span> : null}
+      {action ? <span className="text-sm font-medium text-action-text">{action}</span> : null}
     </>
   );
 

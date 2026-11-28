@@ -392,7 +392,6 @@ export function mobilePrimaryRoutes(roleKey: string | undefined, features: strin
   const home = homeNavLink(roleKey, features);
   if (home) routes.add(home.to);
   if (can(roleKey, "crm.view", features) && hasFeature(features, "crm")) routes.add("/app/customers");
-  if (can(roleKey, "calendar.view", features)) routes.add("/app/tasks");
   return routes;
 }
 
@@ -443,6 +442,12 @@ export function mobileCommandSections(
   ];
 
   const opsExtra: AppNavItem[] = [
+    {
+      to: "/app/tasks",
+      label: he.navTasks,
+      icon: "calendar",
+      visible: allow("calendar.view"),
+    },
     {
       to: "/app/fleet",
       label: he.navFleetMaster,
@@ -539,7 +544,8 @@ export function isMoreNavSelected(
 }
 
 /**
- * Mobile bottom spine: בית · לקוחות · עבודה · משימות · עוד
+ * Mobile bottom spine (<= 4 primary tabs per mobile guidelines): בית · לקוחות · עבודה · עוד
+ * Tasks/Calendar stays one tap away inside More (ops).
  * Derived from the same entitlement rules as desktop — different presentation only.
  */
 export function bottomNav(
@@ -558,11 +564,8 @@ export function bottomNav(
   if (mobileWorkNav(roleKey, features, permissions).length > 0) {
     items.push({ kind: "work", label: he.navWork, icon: "work" });
   }
-  if (can(roleKey, "calendar.view", features, permissions)) {
-    items.push({ kind: "route", to: "/app/tasks", label: he.navTasks, icon: "calendar" });
-  }
   items.push({ kind: "more", label: he.navMore, icon: "more" });
-  return items.slice(0, 5);
+  return items.slice(0, 4);
 }
 
 export function nextSidebarIndex(current: number, key: string, count: number): number | null {

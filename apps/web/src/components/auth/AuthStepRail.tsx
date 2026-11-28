@@ -45,24 +45,26 @@ export function registerSteps(current: 1 | 2 | 3 = 1) {
   ] as const;
 }
 
-export function onboardingSteps(current: "profile" | "workspace" | "ready") {
-  if (current === "profile") {
+export function onboardingSteps(
+  current: "profile" | "workspace" | "personalize" | "start_working" | "ready",
+) {
+  if (current === "profile" || current === "workspace") {
     return [
-      { n: "01", label: he.stepAccount, status: "current" as const },
-      { n: "02", label: he.stepBusiness, status: "upcoming" as const },
-      { n: "03", label: he.stepReady, status: "upcoming" as const },
+      { n: "01", label: "על העסק שלך", status: "current" as const },
+      { n: "02", label: "התאמת סביבה", status: "upcoming" as const },
+      { n: "03", label: "מתחילים לעבוד", status: "upcoming" as const },
     ];
   }
-  if (current === "workspace") {
+  if (current === "personalize") {
     return [
-      { n: "01", label: he.stepAccount, status: "done" as const },
-      { n: "02", label: he.stepBusiness, status: "current" as const },
-      { n: "03", label: he.stepReady, status: "upcoming" as const },
+      { n: "01", label: "על העסק שלך", status: "done" as const },
+      { n: "02", label: "התאמת סביבה", status: "current" as const },
+      { n: "03", label: "מתחילים לעבוד", status: "upcoming" as const },
     ];
   }
   return [
-    { n: "01", label: he.stepAccount, status: "done" as const },
-    { n: "02", label: he.stepBusiness, status: "done" as const },
-    { n: "03", label: he.stepReady, status: "current" as const },
+    { n: "01", label: "על העסק שלך", status: "done" as const },
+    { n: "02", label: "התאמת סביבה", status: "done" as const },
+    { n: "03", label: "מתחילים לעבוד", status: "current" as const },
   ];
 }

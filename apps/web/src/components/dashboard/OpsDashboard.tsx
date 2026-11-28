@@ -1,4 +1,5 @@
 import type { DashboardResponse, LeadOut, WorkspaceUsage } from "@site-secure/api-client";
+import { EmptyState, cn } from "@site-secure/ui";
 import { Link } from "@tanstack/react-router";
 import { he } from "../../i18n/he";
 import {
@@ -13,22 +14,25 @@ import {
 } from "../../lib/attention-queue";
 import { can } from "../../lib/can";
 import { hasFeature, homeVariant } from "../../lib/home";
+import { nextBestAction, type NextAction } from "../../lib/next-best-action";
+import { peekPublicCctvDraft } from "../../lib/public-cctv-draft";
 import { liveAdminActions, workspaceSetup } from "../../lib/workspace-setup";
-import { ActivationCard } from "./ActivationCard";
 import { ActiveWork } from "./ActiveWork";
 import { CommandStatus } from "./CommandStatus";
 import { DashboardActivity } from "./DashboardActivity";
 import { buildCreateActions } from "./DashboardCreateMenu";
 import { DashboardCommandHero } from "./DashboardCommandHero";
 import { DashboardFreshness } from "./DashboardFreshness";
-import { DashboardZone } from "./DashboardZone";
+import { DashSection, dashSecondaryActionClass } from "./dash-ui";
+import { NextBestAction } from "./NextBestAction";
 import { OpsBoardCard } from "./OpsBoardCard";
 import { QuotePipeline } from "./QuotePipeline";
 import { RecentQuotes } from "./RecentQuotes";
 import { UsageThresholdBanner, usageThresholdMeters } from "./UsageThresholdBanner";
+import { WorkspaceSetup } from "./WorkspaceSetup";
 
 /**
- * Premium daily command center — hero balance + quick actions + zoned ops/commercial.
+ * Daily overview — greeting, today's signals and quick actions, then ops and commercial panels.
  */
 export function OpsDashboard({
   data,
@@ -39,6 +43,7 @@ export function OpsDashboard({
   leadAttention: _leadAttention = null,
   leadAttentionItems = [],
   displayName = null,
+  workspaceName = null,
   customerCount = null,
   countsReady = true,
   workspaceId = null,
@@ -103,6 +108,14 @@ export function OpsDashboard({
   // The API sends ops_board only to owner/administrator/manager (who can assign jobs);
   // the same rule is applied here so a stray payload is never shown to other roles.
   const opsBoard = can(roleKey, "jobs.assign", features) ? (data.ops_board ?? null) : null;
+  const hasAnyJobs = Boolean(
+    opsBoard &&
+      (opsBoard.technicians.length > 0 ||
+        opsBoard.jobs_today > 0 ||
+        opsBoard.unassigned_open > 0 ||
+        (summary?.jobs_open ?? 0) > 0),
+  );
+  const showOpsBoard = Boolean(opsBoard && (!showActivation || hasAnyJobs));
   // Sales API returns empty today jobs by design — hide the empty Today tile (no /app/today ping-pong).
   const showToday =
     can(roleKey, "jobs.view", features) && homeVariant(roleKey) !== "sales";
@@ -110,38 +123,93 @@ export function OpsDashboard({
   const canManageTeam = Boolean(invite) || can(roleKey, "users.view", features);
   const showUsageBanner = thresholdMeters.length > 0 && roleKey !== "sales" && canManageTeam;
 
+  const cctvDraft = showActivation && canCreateQuote ? peekPublicCctvDraft() : null;
+  const baseNextAction = showActivation
+    ? nextBestAction({
+        setup,
+        summary,
+        attention: attentionGroups,
+        usage,
+        canCreateQuote,
+        canInvite: false,
+        canViewQuotes: showQuotes,
+        canCreateProject,
+        leadAttention: _leadAttention,
+      })
+    : null;
+  const effectiveNextAction: NextAction | null = cctvDraft && canCreateQuote
+    ? {
+        id: "resume-cctv-draft",
+        title: he.dashboardCctvDraftTitle(cctvDraft.camera_count),
+        body: he.dashboardCctvDraftBody,
+        href: "/app/quotes/new",
+        label: he.dashboardCctvDraftCta,
+      }
+    : showActivation && !activation.hasCustomer && canCreateCustomer && !canCreateQuote
+      ? {
+          id: "first-customer",
+          title: he.activationCreateCustomerTitle,
+          body: he.activationBodyCustomerOnly,
+          href: "/app/customers",
+          label: he.activationCreateCustomer,
+        }
+      : showActivation && activation.hasCustomer && canCreateQuote
+        ? {
+            id: "first-quote-with-customer",
+            title: he.activationTitleWithCustomer,
+            body: he.activationBodyWithCustomer,
+            href: "/app/quotes/new",
+            label: he.nextActionCreateQuote,
+          }
+        : baseNextAction;
+  const showWorkspaceSetup =
+    showActivation &&
+    !setup.complete &&
+    (roleKey === "owner" || roleKey === "administrator" || roleKey === "manager" || roleKey === "admin");
+
   const showTodaySection = showToday;
   const showActivity = activityItems.length > 0;
   const showAttention = !showActivation && attentionTotal > 0;
   const showCommercial = showQuotes && Boolean(summary) && !showActivation;
-  const showUtility = showActivation || showUsageBanner;
+  const showGettingStarted = showWorkspaceSetup || Boolean(showActivation && effectiveNextAction);
 
-  const showPrimary = showTodaySection || showAttention || Boolean(opsBoard);
+  const showPrimary = showTodaySection || showAttention || showOpsBoard;
   const showSecondary = showActivity || showCommercial;
 
-  const isSparseWorkbench = !showAttention && !showSecondary && showTodaySection && showUtility;
-
-  const primaryClass = [
-    "ops-command-primary",
-    "is-dash-final",
-    showAttention && showTodaySection ? "has-pair" : "is-solo",
-    !showAttention && todayItems.length === 0 ? "is-empty-today" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  const secondaryClass = [
-    "ops-command-secondary",
-    "is-dash-final",
-    showActivity && showCommercial ? "has-pair" : "is-solo",
-  ].join(" ");
+  const isSparseWorkbench = !showAttention && !showSecondary && showTodaySection && showGettingStarted;
 
   const showCreateActions = buildCreateActions(roleKey, features).length > 0;
 
+  const gettingStarted = (
+    <>
+      {showActivation && effectiveNextAction ? (
+        <NextBestAction
+          action={effectiveNextAction}
+          setupProgress={setupProgress}
+          showPreview
+          startQuoteStep={activation.hasCustomer ? "menu" : "create"}
+        />
+      ) : null}
+      {showWorkspaceSetup ? (
+        <WorkspaceSetup
+          steps={setup.steps}
+          percent={setup.percent}
+          canInvite={Boolean(invite)}
+          businessConfigured={Boolean(workspaceName?.trim())}
+        />
+      ) : null}
+    </>
+  );
+
   return (
-    <div className="ops-dashboard ops-command-center ops-dashboard-v3 ops-dashboard-flagship ops-dashboard-v2 ops-dashboard-daily ops-dashboard-adaptive ops-dashboard-dash12 ops-dashboard-final flex flex-col">
+    <div
+      className="@container mx-auto flex w-full max-w-[90rem] flex-col gap-6 pb-2"
+      data-testid="dashboard"
+      data-layout={isSparseWorkbench ? "workbench" : "zones"}
+    >
       <DashboardCommandHero
         displayName={displayName}
+        workspaceName={workspaceName}
         roleKey={roleKey}
         features={features}
         attentionCount={attentionTotal}
@@ -155,39 +223,49 @@ export function OpsDashboard({
         chart={data.business_chart ?? null}
         secondaryAction={
           !quoteCta && invite ? (
-            <Link to={invite.href} className="ops-command-hero-invite">
+            <Link to={invite.href} className={dashSecondaryActionClass}>
               {invite.label}
             </Link>
           ) : undefined
         }
       />
 
-      <div className="ops-command-body ss-ops-enter ss-ops-enter-3">
-        {isSparseWorkbench ? (
-          <div className="ops-command-workbench is-low-data">
-            {showTodaySection ? <ActiveWork items={todayItems} compactEmpty /> : null}
-            {opsBoard ? <OpsBoardCard board={opsBoard} /> : null}
-            <div className="ops-command-rail">
-              {showActivation ? (
-                <ActivationCard
-                  activation={activation}
-                  setupProgress={setupProgress}
-                  canCreateQuote={canCreateQuote}
-                  canCreateCustomer={canCreateCustomer}
-                  compact
-                  panel
-                />
-              ) : null}
-              {showUsageBanner ? (
-                <UsageThresholdBanner meters={thresholdMeters} canManageTeam={canManageTeam} />
-              ) : null}
-            </div>
+      {showUsageBanner ? <UsageThresholdBanner meters={thresholdMeters} canManageTeam={canManageTeam} /> : null}
+
+      {isSparseWorkbench ? (
+        <div className="grid min-w-0 gap-4 @4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" data-testid="dash-workbench">
+          <div className="flex min-w-0 flex-col gap-4" data-testid="dash-rail">
+            {gettingStarted}
           </div>
-        ) : (
-          <>
-            {showPrimary ? (
-              <DashboardZone id="ops" label={he.dashZoneOps} className="is-ops">
-                <div className={primaryClass}>
+          <div className="flex min-w-0 flex-col gap-4">
+            {showTodaySection ? <ActiveWork items={todayItems} compactEmpty /> : null}
+            {showOpsBoard && opsBoard ? <OpsBoardCard board={opsBoard} /> : null}
+          </div>
+        </div>
+      ) : (
+        <>
+          {showGettingStarted ? (
+            <DashSection id="utility" label={he.dashZoneUtility}>
+              <div
+                className={cn(
+                  "grid min-w-0 gap-4",
+                  showWorkspaceSetup && showActivation && effectiveNextAction && "@4xl:grid-cols-2",
+                )}
+              >
+                {gettingStarted}
+              </div>
+            </DashSection>
+          ) : null}
+
+          {showPrimary ? (
+            <DashSection id="ops" label={he.dashZoneOps}>
+              {showAttention || showTodaySection ? (
+                <div
+                  className={cn(
+                    "grid min-w-0 gap-4",
+                    showAttention && showTodaySection && "@4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]",
+                  )}
+                >
                   {showAttention ? (
                     <CommandStatus
                       attention={attentionGroups}
@@ -197,43 +275,24 @@ export function OpsDashboard({
                   ) : null}
                   {showTodaySection ? <ActiveWork items={todayItems} compactEmpty /> : null}
                 </div>
-                {opsBoard ? <OpsBoardCard board={opsBoard} /> : null}
-              </DashboardZone>
-            ) : null}
+              ) : null}
+              {showOpsBoard && opsBoard ? <OpsBoardCard board={opsBoard} /> : null}
+            </DashSection>
+          ) : null}
 
-            {showSecondary ? (
-              <DashboardZone id="commercial" label={he.dashZoneCommercial} className="is-commercial">
-                <div className={secondaryClass}>
+          {showSecondary ? (
+            <DashSection id="commercial" label={he.dashZoneCommercial}>
+              {showActivity || (showCommercial && summary) ? (
+                <div className={cn("grid min-w-0 gap-4", showActivity && showCommercial && "@4xl:grid-cols-2")}>
                   {showActivity ? <DashboardActivity items={activityItems} /> : null}
                   {showCommercial && summary ? <QuotePipeline summary={summary} /> : null}
-                  {showCommercial ? (
-                    <RecentQuotes quotes={recentQuotes} />
-                  ) : null}
                 </div>
-              </DashboardZone>
-            ) : null}
-
-            {showUtility ? (
-              <DashboardZone id="utility" label={he.dashZoneUtility} className="is-utility">
-                <div className="ops-home-utility">
-                  {showActivation ? (
-                    <ActivationCard
-                      activation={activation}
-                      setupProgress={setupProgress}
-                      canCreateQuote={canCreateQuote}
-                      canCreateCustomer={canCreateCustomer}
-                      compact
-                    />
-                  ) : null}
-                  {showUsageBanner ? (
-                    <UsageThresholdBanner meters={thresholdMeters} canManageTeam={canManageTeam} />
-                  ) : null}
-                </div>
-              </DashboardZone>
-            ) : null}
-          </>
-        )}
-      </div>
+              ) : null}
+              {showCommercial ? <RecentQuotes quotes={recentQuotes} /> : null}
+            </DashSection>
+          ) : null}
+        </>
+      )}
 
       <DashboardFreshness generatedAt={data.generated_at} />
     </div>
@@ -245,6 +304,7 @@ export function ObserveDashboard({
   roleKey,
   features = [],
   displayName = null,
+  workspaceName = null,
   leadAttentionItems = [],
 }: {
   data: DashboardResponse;
@@ -267,25 +327,15 @@ export function ObserveDashboard({
   const empty =
     attentionTotal === 0 && data.today.items.length === 0 && activityItems.length === 0 && recentQuotes.length === 0;
 
-  const primaryClass = [
-    "ops-command-primary",
-    "is-dash-final",
-    showAttention && showToday ? "has-pair" : "is-solo",
-    !showAttention && data.today.items.length === 0 ? "is-empty-today" : "",
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  const secondaryClass = [
-    "ops-command-secondary",
-    "is-dash-final",
-    showActivity && showQuotes ? "has-pair" : "is-solo",
-  ].join(" ");
-
   return (
-    <div className="ops-dashboard ops-command-center ops-dashboard-v3 ops-dashboard-flagship ops-dashboard-v2 ops-dashboard-daily ops-dashboard-adaptive ops-dashboard-dash12 ops-dashboard-final flex flex-col">
+    <div
+      className="@container mx-auto flex w-full max-w-[90rem] flex-col gap-6 pb-2"
+      data-testid="dashboard"
+      data-layout="observe"
+    >
       <DashboardCommandHero
         displayName={displayName}
+        workspaceName={workspaceName}
         roleKey={roleKey}
         features={features}
         attentionCount={attentionTotal}
@@ -298,33 +348,30 @@ export function ObserveDashboard({
         chart={data.business_chart ?? null}
       />
 
-      <div className="ops-command-body ss-ops-enter ss-ops-enter-3">
-        {showAttention || showToday ? (
-          <DashboardZone id="ops" label={he.dashZoneOps} className="is-ops">
-            <div className={primaryClass}>
-              {showAttention ? <CommandStatus attention={attentionGroups} canCreateProject={false} /> : null}
-              {showToday ? <ActiveWork items={data.today.items} compactEmpty /> : null}
-            </div>
-          </DashboardZone>
-        ) : null}
-
-        {showActivity || showQuotes ? (
-          <DashboardZone id="commercial" label={he.dashZoneCommercial} className="is-commercial">
-            <div className={secondaryClass}>
-              {showActivity ? <DashboardActivity items={activityItems} /> : null}
-              {showQuotes && data.summary ? <QuotePipeline summary={data.summary} linked={false} /> : null}
-              {showQuotes ? <RecentQuotes quotes={recentQuotes} /> : null}
-            </div>
-          </DashboardZone>
-        ) : null}
-
-        {empty ? (
-          <div className="ops-panel p-4">
-            <p className="text-sm font-medium text-fg">{he.dashboardEmptyTitle}</p>
-            <p className="mt-1 text-sm text-fg-muted">{he.viewerEmptyBody}</p>
+      {showAttention || showToday ? (
+        <DashSection id="ops" label={he.dashZoneOps}>
+          <div
+            className={cn("grid min-w-0 gap-4", showAttention && showToday && "@4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]")}
+          >
+            {showAttention ? <CommandStatus attention={attentionGroups} canCreateProject={false} /> : null}
+            {showToday ? <ActiveWork items={data.today.items} compactEmpty /> : null}
           </div>
-        ) : null}
-      </div>
+        </DashSection>
+      ) : null}
+
+      {showActivity || showQuotes ? (
+        <DashSection id="commercial" label={he.dashZoneCommercial}>
+          <div className={cn("grid min-w-0 gap-4", showActivity && showQuotes && "@4xl:grid-cols-2")}>
+            {showActivity ? <DashboardActivity items={activityItems} /> : null}
+            {showQuotes && data.summary ? <QuotePipeline summary={data.summary} linked={false} /> : null}
+          </div>
+          {showQuotes ? <RecentQuotes quotes={recentQuotes} /> : null}
+        </DashSection>
+      ) : null}
+
+      {empty ? (
+        <EmptyState variant="card" title={he.dashboardEmptyTitle} description={he.viewerEmptyBody} />
+      ) : null}
 
       <DashboardFreshness generatedAt={data.generated_at} />
     </div>

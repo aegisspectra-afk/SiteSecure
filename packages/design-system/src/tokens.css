@@ -3,12 +3,14 @@
   --color-action-hover: #095aa9;
   --color-action-active: #084f93;
   --color-action-fg: #ffffff;
+  /* Action-coloured text/links on surfaces (not fills). Must keep ≥4.5:1 on bg-1 in every theme. */
+  --color-action-text: var(--color-action);
   --color-fg: #0f172a;
   --color-fg-muted: #475569;
   --color-border: #d8dee8;
   --color-bg: #ffffff;
   --color-bg-subtle: #f4f6f9;
-  --color-bg-0: #eef1f5;
+  --color-bg-0: #f1f5f9;
   --color-bg-1: #ffffff;
   --color-bg-2: #f8fafc;
   --color-danger: #b42318;
@@ -20,7 +22,8 @@
   --color-tech: #0e7490;
   --color-focus: #0b6bcb;
   --color-bg-nav: #f8fafc;
-  --color-fg-subtle: #64748b;
+  /* 4.8:1 on every light canvas (#64748b was 4.34:1 on bg-0). */
+  --color-fg-subtle: #5b6b80;
   --color-scrim: rgb(15 23 42 / 40%);
   --color-primary-50: #f0f7fd;
   --color-primary-100: #dcecf9;
@@ -33,30 +36,24 @@
   --color-primary-800: #073f73;
   --color-primary-900: #062f56;
 
-  --color-auth-panel: #0d131d;
-  --color-auth-panel-fg: #e8eef6;
-  --color-auth-panel-muted: #8b9bb0;
-  --color-auth-bg: #070b12;
-  --color-auth-surface: #0d131d;
-  --color-auth-elevated: #121a26;
-  --color-auth-border: #243044;
-  --color-auth-fg: #e8eef6;
-  --color-auth-muted: #8b9bb0;
-  --color-auth-accent: #0b6bcb;
-  --color-auth-accent-soft: #4d9adc;
-  --color-auth-glow: rgb(11 107 203 / 22%);
-  --color-public-bg: #0b0d10;
-  --color-public-surface: #11151a;
-  --color-public-elevated: #171c22;
-  --color-public-card: #1c2229;
-  --color-public-border: #29313a;
+  --color-public-bg: #0b1220;
+  --color-public-surface: #111c2e;
+  --color-public-elevated: #131f33;
+  --color-public-card: #17243a;
+  --color-public-border: #243550;
 
   --font-sans: "Heebo", "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-latin: "Inter", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", "SFMono-Regular", Menlo, Consolas, monospace;
 
-  --radius-control: 6px;
-  --radius-panel: 8px;
+  /* Scale: sm badges/chips · md controls · lg cards/panels · xl dialogs/sheets. */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 9999px;
+  --radius-control: 8px;
+  --radius-panel: 12px;
   --radius-comfortable: 14px;
   --radius-premium: 22px;
   --radius-pill: 999px;
@@ -73,6 +70,69 @@
 
   /* Base 4px so Tailwind p-1=4, p-2=8, p-3=12, p-4=16, p-6=24, p-8=32, p-12=48, p-16=64 */
   --spacing: 4px;
+
+  /* ── Phase 1 design system ───────────────────────────────────────── */
+
+  /* Brand navy: identity, chrome, dark surfaces. Same in every theme. */
+  --color-navy-950: #070b12;
+  --color-navy-900: #0b1220;
+  --color-navy-800: #111c2e;
+  --color-navy-700: #17243a;
+  --color-navy-600: #243550;
+  --color-navy-500: #334766;
+
+  /* Highlight blue for navy surfaces and non-text indicators (3:1 on white: not for body text). */
+  --color-accent: #4d9adc;
+
+  /* Type scale — Heebo. Hebrew gets no letter-spacing. */
+  --text-display: clamp(2.25rem, 4vw + 1rem, 3.5rem);
+  --text-display--line-height: 1.1;
+  --text-display--font-weight: 700;
+  --text-h1: 1.75rem;
+  --text-h1--line-height: 1.25;
+  --text-h1--font-weight: 700;
+  --text-h2: 1.375rem;
+  --text-h2--line-height: 1.3;
+  --text-h2--font-weight: 650;
+  --text-h3: 1.125rem;
+  --text-h3--line-height: 1.35;
+  --text-h3--font-weight: 600;
+  --text-h4: 1rem;
+  --text-h4--line-height: 1.4;
+  --text-h4--font-weight: 600;
+  --text-body-lg: 1.0625rem;
+  --text-body-lg--line-height: 1.6;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.55;
+  --text-body-sm: 0.875rem;
+  --text-body-sm--line-height: 1.5;
+  --text-caption: 0.8125rem;
+  --text-caption--line-height: 1.4;
+  --text-label: 0.875rem;
+  --text-label--line-height: 1.3;
+  --text-label--font-weight: 500;
+
+  --shadow-subtle: 0 1px 2px rgb(15 23 42 / 5%);
+  --shadow-elevated: 0 8px 24px rgb(15 23 42 / 10%);
+  --shadow-modal: 0 24px 48px rgb(15 23 42 / 18%);
+
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/*
+  Semantic aliases. `inline` makes utilities (bg-surface, border-border-subtle…) resolve
+  against the nearest scope's base tokens instead of the :root snapshot.
+*/
+@theme inline {
+  --color-secondary: var(--color-navy-900);
+  --color-surface: var(--color-bg-1);
+  --color-surface-elevated: var(--color-bg-2);
+  --color-border-subtle: color-mix(in srgb, var(--color-border) 60%, var(--color-bg-1));
+  --color-action-subtle: color-mix(in srgb, var(--color-action) 10%, var(--color-bg-1));
+  --color-success-subtle: color-mix(in srgb, var(--color-success) 10%, var(--color-bg-1));
+  --color-warning-subtle: color-mix(in srgb, var(--color-warning) 10%, var(--color-bg-1));
+  --color-danger-subtle: color-mix(in srgb, var(--color-danger) 10%, var(--color-bg-1));
+  --color-info-subtle: color-mix(in srgb, var(--color-info) 10%, var(--color-bg-1));
 }
 
 :root {
@@ -81,10 +141,16 @@
   --space-8: 8px;
   --space-12: 12px;
   --space-16: 16px;
+  --space-20: 20px;
   --space-24: 24px;
   --space-32: 32px;
+  --space-40: 40px;
   --space-48: 48px;
   --space-64: 64px;
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 240ms;
+  --tap-target: 44px;
   --premium-control-height: 54px;
   --premium-cta-height: 58px;
   --premium-gutter: clamp(16px, 5.5vw, 24px);
@@ -99,40 +165,57 @@
   --radius-pill: 999px;
 }
 
-/* Product dark: graphite layers aligned with SITE SECURE public DNA. Not neon. */
+/* docs/design/mobile-guidelines.md: primary text ≥17px, secondary ≥13px, touch ≥48px. */
+@media (max-width: 768px) {
+  :root {
+    --text-h1: 1.5rem;
+    --text-body: 1.0625rem;
+    --text-body-sm: 0.9375rem;
+    --text-label: 0.9375rem;
+    --tap-target: 48px;
+  }
+}
+
+/* Product dark: brand navy layers (same family as auth/marketing). Not neon. */
 .dark {
   color-scheme: dark;
   --color-action: #0b6bcb;
   --color-action-hover: #1c7dd9;
   --color-action-active: #095aa9;
   --color-action-fg: #ffffff;
+  --color-action-text: color-mix(in srgb, var(--color-action) 60%, var(--color-fg));
   --color-fg: #f4f7fa;
-  --color-fg-muted: #929ba6;
-  --color-fg-subtle: #6b7380;
-  --color-border: #29313a;
-  --color-bg: #11151a;
-  --color-bg-subtle: #171c22;
-  --color-bg-0: #0b0d10;
-  --color-bg-nav: #11151a;
-  --color-bg-1: #171c22;
-  --color-bg-2: #1c2229;
+  --color-fg-muted: #a9b8cc;
+  --color-fg-subtle: #8b9bb0;
+  --color-border: #243550;
+  --color-bg: #111c2e;
+  /*
+    Neutral fill ON a card (hover, skeleton, neutral badge, disabled, nested well).
+    Must differ from bg-1: 5% of the foreground ink mixed into bg-1 — no new hex, same
+    construction as the *-subtle tokens. ≈1.14:1 vs bg-1 (light: ≈1.08:1), ≥1.05:1 vs bg-2.
+  */
+  --color-bg-subtle: color-mix(in srgb, var(--color-fg) 5%, var(--color-bg-1));
+  --color-bg-0: #0b1220;
+  --color-bg-nav: #111c2e;
+  --color-bg-1: #131f33;
+  --color-bg-2: #17243a;
   --color-danger: #f97066;
-  --color-danger-fg: #0b0d10;
+  --color-danger-fg: #0b1220;
   --color-warning: #d69a2d;
   --color-success: #3dbe8c;
   --color-info: #4d9adc;
   --color-analytics: #8b7cf6;
   --color-tech: #22d3ee;
   --color-focus: #4d9adc;
-  --color-scrim: rgb(11 13 16 / 72%);
-  --color-auth-panel: #0d131d;
-  --color-auth-panel-fg: #e8eef6;
-  --color-auth-panel-muted: #8b9bb0;
+  --color-scrim: rgb(7 11 18 / 72%);
   --shadow-card: none;
   --shadow-popover: 0 12px 32px rgb(0 0 0 / 42%);
+  --shadow-subtle: none;
+  --shadow-elevated: 0 12px 32px rgb(0 0 0 / 40%);
+  --shadow-modal: 0 24px 56px rgb(0 0 0 / 55%);
 }
 
-/* Path-scoped html canvas for public/auth. Does not set html.dark (that would force /app). */
+/* Path-scoped html canvas for legal / public pages. Does not set html.dark (that would force /app). */
 html.ss-brand-dark {
   background: #070b12;
   color-scheme: dark;
@@ -141,56 +224,6 @@ html.ss-brand-dark {
 html.ss-brand-dark body {
   background: #070b12;
   color: #e8eef6;
-}
-
-/* Auth-only dark console. Does not convert the rest of the product to dark mode. */
-.auth-root {
-  color-scheme: dark;
-  --color-action: #0b6bcb;
-  --color-action-hover: #1c7dd9;
-  --color-action-active: #095aa9;
-  --color-action-fg: #ffffff;
-  --color-fg: var(--color-auth-fg);
-  --color-fg-muted: var(--color-auth-muted);
-  --color-border: var(--color-auth-border);
-  --color-bg: var(--color-auth-surface);
-  --color-bg-subtle: var(--color-auth-elevated);
-  --color-bg-0: var(--color-auth-bg);
-  --color-bg-1: var(--color-auth-surface);
-  --color-bg-2: var(--color-auth-elevated);
-  --color-focus: var(--color-auth-accent-soft);
-  --color-danger: #f97066;
-  --color-danger-fg: #070b12;
-  --color-success: #3dbe8c;
-  --shadow-card: none;
-  --shadow-popover: 0 12px 40px rgb(0 0 0 / 35%);
-}
-
-/*
-  Premium auth family sits ON the existing dark SITE SECURE canvas.
-  --color-premium-canvas (#F6F5F3) remains an unused experimental token and must not paint auth.
-*/
-.auth-premium.auth-root {
-  color-scheme: dark;
-  --color-action: #0b6bcb;
-  --color-action-hover: #1c7dd9;
-  --color-action-active: #095aa9;
-  --color-action-fg: #ffffff;
-  --color-fg: var(--color-auth-fg);
-  --color-fg-muted: #a8b6c8;
-  --color-fg-subtle: #8b9bb0;
-  --color-border: #2c3b52;
-  --color-bg: var(--color-auth-surface);
-  --color-bg-subtle: var(--color-auth-elevated);
-  --color-bg-0: var(--color-auth-bg);
-  --color-bg-1: #101826;
-  --color-bg-2: #151e2c;
-  --color-focus: var(--color-auth-accent-soft);
-  --color-danger: #f97066;
-  --color-danger-fg: #070b12;
-  --color-success: #3dbe8c;
-  --shadow-card: 0 18px 48px rgb(0 0 0 / 32%), 0 0 0 1px rgb(11 107 203 / 12%);
-  --shadow-popover: 0 12px 40px rgb(0 0 0 / 35%);
 }
 
 /* Public marketing origin — light by default; dark follows html.dark (homepage theme). */
@@ -225,19 +258,19 @@ html.ss-brand-dark body {
 
 html.dark .public-root {
   color-scheme: dark;
-  --color-public-bg: #0b0d10;
-  --color-public-surface: #11151a;
-  --color-public-elevated: #171c22;
-  --color-public-card: #1c2229;
-  --color-public-border: #29313a;
-  --public-scene-mid: #0e1115;
-  --public-scene-deep: #090b0e;
+  --color-public-bg: #0b1220;
+  --color-public-surface: #111c2e;
+  --color-public-elevated: #131f33;
+  --color-public-card: #17243a;
+  --color-public-border: #243550;
+  --public-scene-mid: #0e1728;
+  --public-scene-deep: #070b12;
   --color-action: #0b6bcb;
   --color-action-hover: #1c7dd9;
   --color-action-active: #095aa9;
   --color-action-fg: #ffffff;
   --color-fg: #f4f7fa;
-  --color-fg-muted: #929ba6;
+  --color-fg-muted: #a9b8cc;
   --color-border: var(--color-public-border);
   --color-bg: var(--color-public-surface);
   --color-bg-subtle: var(--color-public-elevated);
@@ -250,6 +283,23 @@ html.dark .public-root {
   --color-warning: #d69a2d;
   --shadow-card: none;
   --shadow-popover: 0 12px 40px rgb(0 0 0 / 35%);
+}
+
+/* Same aliases for plain CSS, re-declared in every scope that overrides base tokens. */
+:root,
+.dark,
+.public-root,
+.platform-home {
+  --color-secondary: var(--color-navy-900);
+  --color-surface: var(--color-bg-1);
+  --color-surface-elevated: var(--color-bg-2);
+  --color-border-subtle: color-mix(in srgb, var(--color-border) 60%, var(--color-bg-1));
+  --color-action-subtle: color-mix(in srgb, var(--color-action) 10%, var(--color-bg-1));
+  --color-success-subtle: color-mix(in srgb, var(--color-success) 10%, var(--color-bg-1));
+  --color-warning-subtle: color-mix(in srgb, var(--color-warning) 10%, var(--color-bg-1));
+  --color-danger-subtle: color-mix(in srgb, var(--color-danger) 10%, var(--color-bg-1));
+  --color-info-subtle: color-mix(in srgb, var(--color-info) 10%, var(--color-bg-1));
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--color-focus) 35%, transparent);
 }
 
 .ltr-meta {

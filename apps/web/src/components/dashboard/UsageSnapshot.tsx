@@ -94,6 +94,9 @@ function storageMeterHint(meter: WorkspaceUsageMeter): string {
 
 function seatStatusLabel(meter: WorkspaceUsageMeter): string | undefined {
   if (meter.unit !== "seats") return undefined;
+  if (meter.capability_unavailable || (!meter.unlimited && meter.limit <= 0)) {
+    return "לא כלול בתוכנית";
+  }
   if (meter.key === "seats_operator" && meter.at_limit && meter.current === 1) {
     const owner = meter.occupants?.find((row) => row.role_key === "owner" && row.status === "active");
     if (owner) return he.usageOfficeSeatTaken(owner.label);
@@ -122,6 +125,7 @@ function quotaStatusLabel(meter: WorkspaceUsageMeter): string | undefined {
 
 function meterHint(meter: WorkspaceUsageMeter): string {
   if (meter.unit === "bytes") return storageMeterHint(meter);
+  if (meter.capability_unavailable || (!meter.unlimited && meter.limit <= 0)) return "לא כלול בתוכנית";
   if (meter.unlimited || meter.limit <= 0) return he.usersUsageUnlimited;
   return `${meter.current} / ${meter.limit}`;
 }
@@ -170,7 +174,12 @@ export function UsageSnapshot({
     (meter): meter is WorkspaceUsageMeter => Boolean(meter),
   );
   const ringMeters = ordered.filter((meter) => meterUtilization(meter) != null || meter.unit === "bytes");
-  const unlimitedOnly = ordered.filter((meter) => meter.unlimited || (meter.limit <= 0 && meter.unit !== "bytes"));
+  const unlimitedOnly = ordered.filter(
+    (meter) => meter.unlimited && meter.unit !== "bytes" && !meter.capability_unavailable,
+  );
+  const unavailableOnly = ordered.filter(
+    (meter) => !meter.unlimited && meter.unit !== "bytes" && (meter.capability_unavailable || meter.limit <= 0),
+  );
   const [openKey, setOpenKey] = useState<string | null>(null);
   const panelId = useId();
 
@@ -256,13 +265,25 @@ export function UsageSnapshot({
           ))}
         </dl>
       ) : null}
+      {unavailableOnly.length ? (
+        <dl className="mt-4 grid gap-3 sm:grid-cols-2">
+          {unavailableOnly.map((row) => (
+            <div key={row.key} className="rounded-[var(--radius-panel)] border border-border bg-bg px-4 py-3">
+              <dt className="text-xs font-medium text-fg-muted">{row.label_he}</dt>
+              <dd className="mt-1 text-sm font-medium text-fg-muted">
+                {row.detail_he || "לא כלול בתוכנית הנוכחית"}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
       <p className={`${compact ? "mt-3" : "mt-5"} border-t border-border pt-3 text-sm text-fg-muted`}>
         {he.usageActivitySummary(usage.active_members, usage.pending_invites)}
       </p>
       {!compact && canManageTeam ? (
         <Link
           to="/app/settings/users"
-          className="mt-4 inline-flex min-h-11 items-center text-sm font-medium text-action hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          className="mt-4 inline-flex min-h-11 items-center text-sm font-medium text-action-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
           {he.usageManageUsers}
         </Link>

@@ -32,10 +32,10 @@ export function SecurityArchitecture() {
 
   return (
     <div className="mkt-sec">
-      <p className="mkt-kicker">אבטחה ואמון</p>
+      <p className="mkt-kicker">אבטחת מידע</p>
       <h3 className="m-0 text-xl font-semibold">שמירת הנתונים שלכם</h3>
       <p className="mt-2 text-sm leading-7 text-[var(--mkt-muted)]">
-        ארבע נקודות שחשוב לדעת — בשפה פשוטה.
+        הפרדת נתונים, הרשאות, הצפנה וגיבויים.
       </p>
 
       <div className="mkt-sec-grid">

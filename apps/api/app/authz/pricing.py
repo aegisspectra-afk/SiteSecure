@@ -89,6 +89,19 @@ def plan_display_base_ils(plan_key: str, *, prefer_launch: bool = True) -> int |
     return int(monthly)
 
 
+def plan_regular_base_ils(plan_key: str) -> int | None:
+    plan = _plan_by_key(plan_key)
+    if not plan:
+        return None
+    commercial = plan.get("commercial") or {}
+    if commercial.get("custom_pricing"):
+        return None
+    monthly = commercial.get("monthly_ils_before_vat")
+    if monthly is None:
+        return None
+    return int(monthly)
+
+
 def monthly_total_ils(
     *,
     plan_key: str,

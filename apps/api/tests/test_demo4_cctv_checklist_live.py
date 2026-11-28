@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from app.config import get_settings
 from app.main import app
 from app.routers.jobs import CCTV_INSTALLATION_TEMPLATE
-from tests.test_d1_dashboard_live import _owner_workspace, _svc, _svc_insert
+from tests.test_d1_dashboard_live import _owner_workspace, _set_plan, _svc, _svc_insert
 from tests.test_demo1_technician_scope_live import _member
 from tests.test_ssp_c5_e2e_connection import _auth, _snippet
 
@@ -31,6 +31,7 @@ def env():
     assert urlparse(s.supabase_url).hostname in {"127.0.0.1", "localhost"}, "local Supabase only"
     api = TestClient(app)
     owner, ws = _owner_workspace(s, api, "demo4-chk")
+    _set_plan(s, ws, "business")
     a_id, a = _member(s, ws, "technician")
     _, b = _member(s, ws, "technician")
     cust = _svc_insert(s, "customers", {"workspace_id": ws, "display_name": "לקוח"})["id"]

@@ -206,7 +206,7 @@ function ServiceBody() {
           ) : !items.length ? (
             <div className="ss-module-empty">
               <p className="ss-module-empty-title">{he.serviceEmpty}</p>
-              <p className="ss-module-empty-body">{he.serviceLead}</p>
+              <p className="ss-module-empty-body">{he.serviceEmptyBody}</p>
               {canCreate ? (
                 <Button
                   type="button"

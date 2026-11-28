@@ -5,7 +5,7 @@ import { AppShell } from "../../components/AppShell";
 import { AuthLaunchScreen } from "../../components/auth";
 import { he } from "../../i18n/he";
 import { authLaunchSequence } from "../../lib/auth-launch";
-import { afterAuthPath, guestEntryPath } from "../../lib/auth-routes";
+import { afterAuthPath, guestEntryPath, isIncompleteOwnerWorkspace } from "../../lib/auth-routes";
 import { activeMembership } from "../../lib/active-membership";
 import { useSession } from "../../lib/session";
 import { hasUnitSession } from "../../lib/unit-session";
@@ -47,8 +47,8 @@ function AppLayout() {
       launchingRef.current = true;
       setBoot("workspace");
       await authLaunchSequence({
-        workspaceMs: 380,
-        readyMs: 340,
+        workspaceMs: 220,
+        readyMs: 180,
         onReady: () => {
           if (!cancelled) setBoot("ready");
         },
@@ -97,6 +97,9 @@ function AppLayout() {
     );
   }
   if (!session?.has_workspace) return <Navigate to={afterAuthPath(false)} />;
+  if (session.memberships.length === 1 && isIncompleteOwnerWorkspace(membership)) {
+    return <Navigate to="/onboarding" />;
+  }
 
   return (
     <div className="auth-app-enter">

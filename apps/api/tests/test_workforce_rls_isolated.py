@@ -69,8 +69,9 @@ def _reset_role(cur) -> None:
     except Exception:
         pass
     try:
+        # Empty string (not '{}'): ss_is_trusted_backend treats non-empty claims as non-trusted.
         cur.execute("SELECT set_config('request.jwt.claim.sub', '', false)")
-        cur.execute("SELECT set_config('request.jwt.claims', '{}', false)")
+        cur.execute("SELECT set_config('request.jwt.claims', '', false)")
     except Exception:
         pass
 
@@ -183,6 +184,8 @@ def world(isolated_conn) -> Iterator[dict]:
         )
         ws_b = cur.fetchone()[0]
 
+        # Ensure session is trusted backend before SECURITY DEFINER seed RPCs.
+        _reset_role(cur)
         for ws in (ws_a, ws_b):
             cur.execute(
                 """

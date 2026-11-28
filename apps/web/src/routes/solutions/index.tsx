@@ -11,8 +11,8 @@ const origin = typeof window !== "undefined" ? window.location.origin : "https:/
 
 function SolutionsIndexPage() {
   usePublicSeo({
-    title: "פתרונות — SITE SECURE",
-    description: "פתרונות לטכנאים עצמאיים, חברות התקנה, חברות אבטחה וארגונים — לפי סוג העסק.",
+    title: "התאמה לסוג העסק — SITE SECURE",
+    description: "טכנאים עצמאיים, חברות התקנה, חברות אבטחה וארגונים — כלים ומסלול לפי סוג העסק.",
     canonical: `${origin}/solutions`,
   });
 
@@ -20,8 +20,8 @@ function SolutionsIndexPage() {
     <MarketingShell>
       <section className="mkt-dark mkt-section">
         <div className="mkt-container">
-          <h1 className="mkt-h1">פתרונות לפי סוג עסק</h1>
-          <p className="mkt-lede">בחרו קטגוריה — התוכן, המודולים וה־CTA מתעדכנים בלי רענון עמוד.</p>
+          <h1 className="mkt-h1">התאמה לסוג העסק</h1>
+          <p className="mkt-lede">בחרו סוג עסק כדי לראות אתגרים, כלים רלוונטיים ומסלול מתאים.</p>
         </div>
       </section>
       <section className="mkt-section">

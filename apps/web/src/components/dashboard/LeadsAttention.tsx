@@ -22,7 +22,7 @@ export function LeadsAttention({ items = [] }: { items?: LeadOut[] }) {
         </h2>
         <Link
           to="/app/leads"
-          className="text-sm font-medium text-action hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          className="text-sm font-medium text-action-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
           {he.leadsViewAll}
         </Link>

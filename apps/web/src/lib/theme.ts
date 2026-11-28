@@ -18,14 +18,28 @@ function normalizePathname(pathname: string): string {
   return path;
 }
 
+/** Auth + onboarding screens on the adaptive shell: they follow light / dark / system. Mirrored in index.html. */
+export const THEMED_AUTH_PATHS = [
+  "/login",
+  "/register",
+  "/verify-email",
+  "/forgot-password",
+  "/reset-password",
+  "/onboarding",
+] as const;
+
+/** Invitation acceptance (team + customer portal) on the same adaptive shell. Mirrored in index.html. */
+export const THEMED_AUTH_PREFIXES = ["/invite/", "/portal/invite/"] as const;
+
 /**
- * Auth/marketing canvas that stays brand-dark regardless of theme picker.
- * Homepage `/` follows light / dark / system like `/app`.
- * `/app`, `/admin`, `/dev` keep user theme.
+ * Legal / other public canvas that stays brand-dark regardless of theme picker.
+ * Homepage `/`, the auth + invite screens above, `/app`, `/admin`, `/dev` follow the user theme.
  */
 export function isBrandDarkPath(pathname: string | null | undefined): boolean {
   const path = normalizePathname(pathname ?? "/");
   if (path === "/") return false;
+  if ((THEMED_AUTH_PATHS as readonly string[]).includes(path)) return false;
+  if (THEMED_AUTH_PREFIXES.some((prefix) => path.startsWith(prefix))) return false;
   if (path === "/app" || path.startsWith("/app/")) return false;
   if (path === "/admin" || path.startsWith("/admin/")) return false;
   if (path === "/dev" || path.startsWith("/dev/")) return false;

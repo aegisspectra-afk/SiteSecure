@@ -6,6 +6,7 @@ import { leadDisplayTitle, leadRequirementsSummary } from "./leads";
 import type { SetupStep } from "./workspace-setup";
 
 export type NextActionHref =
+  | "/app/customers"
   | "/app/quotes"
   | "/app/quotes/new"
   | `/app/quotes/${string}`
@@ -104,7 +105,15 @@ export function nextBestAction(opts: {
   // Only surface after the workspace already has commercial quote activity.
   if (conversion.total > 0) {
     const field = opts.usage?.meters.find((meter) => meter.key === "seats_field");
-    if (opts.canInvite && field && !field.unlimited && field.current === 0) {
+    if (
+      opts.canInvite &&
+      field &&
+      !field.unlimited &&
+      !field.at_limit &&
+      !field.capability_unavailable &&
+      field.limit > 0 &&
+      field.current === 0
+    ) {
       return {
         id: "invite-field",
         title: he.uxInviteField,

@@ -113,7 +113,15 @@ function LeadsBody() {
       {listQuery.isLoading ? (
         <EmptyRows message={he.loading} />
       ) : !rows.length ? (
-        <EmptyRows message={he.leadsEmpty} />
+        <div className="ss-module-empty">
+          <p className="ss-module-empty-title">{he.leadsEmpty}</p>
+          <p className="ss-module-empty-body">{he.leadsEmptyBody}</p>
+          {canCreate ? (
+            <Button type="button" className="mt-4" onClick={() => setSheetOpen(true)}>
+              {he.leadsCreate}
+            </Button>
+          ) : null}
+        </div>
       ) : (
         <>
           <div className="hidden md:block">

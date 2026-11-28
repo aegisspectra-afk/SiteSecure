@@ -134,18 +134,34 @@ def test_c5_local_auth_health_read_only():
 
 
 @pytest.mark.c5_write
-@pytest.mark.skip(reason="Live RLS/write proofs require applied 20160000 plus isolated local JWT fixtures")
+@pytest.mark.skip(
+    reason=(
+        "C5 write/RLS gate: stub only — full proof needs dedicated JWT fixtures for "
+        "ssp_site_device_sessions + applied 20261020160000 join path; covered partially by "
+        "test_ssp_site_activation.test_live_authenticated_cannot_insert_device_session"
+    )
+)
 def test_c5_live_rls_authenticated_cannot_insert_device_session():
     raise AssertionError("not an integration proof")
 
 
 @pytest.mark.c5_write
-@pytest.mark.skip(reason="Live race proofs require applied 20160000 plus isolated local JWT fixtures")
+@pytest.mark.skip(
+    reason=(
+        "C5 race gate: stub only — consume/approve/claim/submit concurrency needs isolated "
+        "activation-code + enrollment fixtures not yet wired into pytest live harness"
+    )
+)
 def test_c5_live_race_consume_approve_claim_submit():
     raise AssertionError("not an integration proof")
 
 
 @pytest.mark.c5_write
-@pytest.mark.skip(reason="Browser/API E2E writes blocked until API+web process env is loopback:54321")
+@pytest.mark.skip(
+    reason=(
+        "C5 browser E2E: stub only — requires API+web process env locked to loopback:54321 "
+        "and Playwright/device flow; out of scope for API pytest acceptance"
+    )
+)
 def test_c5_live_e2e_issue_activate_approve_claim_submit_revoke():
     raise AssertionError("not an integration proof")

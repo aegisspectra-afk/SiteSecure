@@ -7,7 +7,7 @@ import { LoginForm } from "../src/components/LoginForm";
 import { RegisterForm } from "../src/components/RegisterForm";
 import { VerifyEmailPanel } from "../src/components/VerifyEmailPanel";
 import { he } from "../src/i18n/he";
-import { authErrorMessage } from "../src/lib/auth-errors";
+import { authErrorMessage, unitLoginErrorMessage } from "../src/lib/auth-errors";
 import { resetPasswordRedirectUrl, signupVerifyRedirectUrl, hasAuthCallback } from "../src/lib/auth-redirect";
 import { afterAuthPath, guestEntryPath } from "../src/lib/auth-routes";
 import { scorePassword } from "../src/lib/password-strength";
@@ -155,6 +155,26 @@ describe("authErrorMessage", () => {
     expect(authErrorMessage("some unknown english failure")).toBe(he.authGenericError);
     expect(authErrorMessage("דוא״ל או סיסמה שגויים")).toBe("דוא״ל או סיסמה שגויים");
   });
+
+  it("turns network, rate-limit, link and policy failures into actionable Hebrew", () => {
+    expect(authErrorMessage("Failed to fetch")).toBe(he.authNetworkError);
+    expect(authErrorMessage("NetworkError when attempting to fetch resource.")).toBe(he.authNetworkError);
+    expect(authErrorMessage("Request rate limit reached")).toBe(he.authTooManyAttempts);
+    expect(authErrorMessage("For security purposes, you can only request this after 42 seconds.")).toBe(
+      he.emailRateLimited,
+    );
+    expect(authErrorMessage("Email link is invalid or has expired")).toBe(he.resetInvalid);
+    expect(authErrorMessage("Password is known to be weak and easy to guess")).toBe(he.authWeakPassword);
+    expect(authErrorMessage("Signups not allowed for this instance")).toBe(he.authSignupDisabled);
+    expect(authErrorMessage("User is banned until tomorrow")).toBe(he.accountInactive);
+  });
+
+  it("never shows raw English for unit-code login failures", () => {
+    expect(unitLoginErrorMessage(new Error("Unauthorized"))).toBe(he.sspUnitLoginInvalid);
+    expect(unitLoginErrorMessage(new Error("Failed to fetch"))).toBe(he.authNetworkError);
+    expect(unitLoginErrorMessage(new Error("הקוד פג תוקף"))).toBe("הקוד פג תוקף");
+    expect(unitLoginErrorMessage("boom")).toBe(he.sspUnitLoginInvalid);
+  });
 });
 
 describe("LoginForm", () => {
@@ -184,6 +204,30 @@ describe("LoginForm", () => {
     await user.click(screen.getByRole("button", { name: he.loginPrimary }));
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent(he.invalidEmail);
+    expect(screen.getByLabelText(he.email)).toHaveFocus();
+  });
+
+  it("keeps a single primary when unit-code login is available", async () => {
+    const user = userEvent.setup();
+    render(<LoginForm onSubmit={vi.fn()} onSubmitUnit={vi.fn()} />);
+    expect(screen.getAllByRole("button", { name: he.loginPrimary })).toHaveLength(1);
+
+    await user.click(screen.getByRole("button", { name: he.sspUnitLoginToggle }));
+    expect(screen.getByLabelText(he.sspUnitCodeLabel)).toBeInTheDocument();
+    expect(screen.queryByLabelText(he.email)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: he.sspUnitLoginSubmit })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: he.sspUnitLoginBack }));
+    expect(screen.getByLabelText(he.email)).toBeInTheDocument();
+  });
+
+  it("preserves typed values while submitting", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<LoginForm onSubmit={vi.fn()} />);
+    await user.type(screen.getByLabelText(he.email), "qa@sitesecure.test");
+    rerender(<LoginForm loading onSubmit={vi.fn()} />);
+    expect((screen.getByLabelText(he.email) as HTMLInputElement).value).toBe("qa@sitesecure.test");
+    expect(screen.getByLabelText(he.email)).toBeDisabled();
   });
 });
 
@@ -214,6 +258,18 @@ describe("RegisterForm", () => {
     await user.click(screen.getByRole("button", { name: he.registerPrimary }));
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByText(he.passwordMismatch)).toBeInTheDocument();
+    expect(screen.getByLabelText(he.passwordConfirm)).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText(he.password)).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("names the password strength level as the user types", async () => {
+    const user = userEvent.setup();
+    render(<RegisterForm onSubmit={vi.fn()} />);
+    await user.type(screen.getByLabelText(he.password), "short");
+    expect(screen.getByText(he.passwordStrengthWeak)).toBeInTheDocument();
+    await user.clear(screen.getByLabelText(he.password));
+    await user.type(screen.getByLabelText(he.password), "Longer-Pass1");
+    expect(screen.getByText(he.passwordStrengthExcellent)).toBeInTheDocument();
   });
 });
 
@@ -275,8 +331,8 @@ describe("AuthLayout", () => {
     expect(screen.getByText(he.authWelcomeBack)).toBeInTheDocument();
     expect(screen.getByLabelText(he.authProductFlowAria)).toBeInTheDocument();
     expect(screen.getByText(he.authProductFlowLabel)).toBeInTheDocument();
-    expect(screen.getByText("LEAD")).toBeInTheDocument();
-    expect(screen.getByText("SERVICE")).toBeInTheDocument();
+    expect(screen.getByText("ליד")).toBeInTheDocument();
+    expect(screen.getByText("שירות")).toBeInTheDocument();
     expect(screen.getByText(he.authFlowLead)).toBeInTheDocument();
     expect(screen.getByText(he.authFlowService)).toBeInTheDocument();
     expect(screen.getByLabelText(he.authTrustQuiet)).toBeInTheDocument();
@@ -295,7 +351,7 @@ describe("AuthLayout", () => {
     expect(screen.getByText(he.loginDescription)).toBeInTheDocument();
     expect(he.loginLead).toContain("SITE SECURE");
     expect(he.loginDescription).toMatch(/מערכות אבטחה ושירות/);
-    expect(document.querySelector(".auth-root")).toHaveClass("auth-premium");
+    expect(document.querySelector(".auth-root")).toHaveClass("auth-adaptive");
     const skip = screen.getByRole("link", { name: he.skipToForm });
     expect(skip).toHaveAttribute("href", "#auth-form");
     expect(skip).toHaveClass("skip-link");
@@ -304,6 +360,20 @@ describe("AuthLayout", () => {
     expect(screen.queryByText(/ROI/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /google/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /microsoft/i })).not.toBeInTheDocument();
+  });
+
+  it("always follows the theme; the forced-dark console shell is gone", () => {
+    render(
+      <AuthLayout title={he.loginTitle} heading={he.loginLead}>
+        <p>form</p>
+      </AuthLayout>,
+    );
+    const root = document.querySelector(".auth-root");
+    expect(root).toHaveClass("auth-adaptive");
+    expect(root).not.toHaveClass("auth-console");
+    expect(root).not.toHaveClass("auth-shell");
+    expect(root).not.toHaveClass("auth-premium");
+    expect(screen.getByRole("complementary", { name: he.brand })).toHaveClass("dark");
   });
 });
 

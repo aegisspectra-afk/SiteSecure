@@ -1,4 +1,4 @@
-import { ActivityRow } from "@site-secure/ui";
+import { Card, cn, type StatusTone } from "@site-secure/ui";
 import type { AttentionGroup, DashboardItem } from "@site-secure/api-client";
 import { Link } from "@tanstack/react-router";
 import { he } from "../../i18n/he";
@@ -7,9 +7,18 @@ import {
   attentionVisual,
   waitingDays,
   type AttentionQueueItem,
+  type AttentionVisual,
 } from "../../lib/attention-queue";
 import { itemHref } from "../../lib/home";
 import { relativeAgeLabel } from "../../lib/relative-age";
+import { dashRowClass, dashToneDot } from "./dash-ui";
+
+const visualTone: Record<AttentionVisual["color"], StatusTone> = {
+  red: "danger",
+  yellow: "warning",
+  blue: "info",
+  purple: "neutral",
+};
 
 function stateLabel(row: AttentionQueueItem): string {
   if (row.kind === "quote_awaiting_us") return he.attentionStateViewed;
@@ -46,25 +55,21 @@ function AttentionMeta({ row }: { row: AttentionQueueItem }) {
   const signals = row.secondarySignals.filter((signal) => signal && signal !== reason && signal !== age);
 
   return (
-    <p className={`ops-attention-meta${warm ? " is-aging" : ""}`}>
+    <span className="flex flex-wrap gap-x-1.5 text-body-sm text-fg-muted" data-aging={warm ? "true" : undefined}>
       <span>{reason}</span>
       {age ? (
         <>
-          <span className="ops-attention-meta-sep" aria-hidden>
-            ·
-          </span>
-          <span className={warm ? "ops-attention-age is-warm" : "ops-attention-age"}>{age}</span>
+          <span aria-hidden>·</span>
+          <span className={warm ? "font-medium text-warning" : undefined}>{age}</span>
         </>
       ) : null}
       {signals.map((signal) => (
-        <span key={signal}>
-          <span className="ops-attention-meta-sep" aria-hidden>
-            ·
-          </span>
+        <span key={signal} className="flex gap-x-1.5">
+          <span aria-hidden>·</span>
           <span>{signal}</span>
         </span>
       ))}
-    </p>
+    </span>
   );
 }
 
@@ -91,36 +96,48 @@ function AttentionRow({
   const context = item.customer_name || item.site_name || null;
   const createDirect = canCreateProjectAction(row, canCreateProject) && Boolean(onCreateProject);
 
+  const tone = visualTone[visual.color];
+  const interactive = createDirect || Boolean(href);
+
   const body = (
-    <ActivityRow
-      leading={<span className={`ops-attention-dot is-${visual.color}`} aria-hidden />}
-      title={
-        <>
+    <>
+      <span className={cn("mt-2 size-2.5 shrink-0 rounded-full", dashToneDot[tone])} aria-hidden />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="text-body font-semibold text-fg [overflow-wrap:anywhere]">
           {num ? (
-            <span className="ops-attention-id ltr-meta" dir="ltr">
-              {num}
-            </span>
+            <>
+              <bdi className="tabular-nums" dir="ltr">
+                {num}
+              </bdi>
+              <span className="text-fg-subtle" aria-hidden>
+                {" · "}
+              </span>
+            </>
           ) : null}
-          {num ? (
-            <span className="ops-attention-title-sep" aria-hidden>
-              ·
-            </span>
-          ) : null}
-          <span className="ops-attention-state">{label}</span>
-        </>
-      }
-      subtitle={context}
-      meta={<AttentionMeta row={row} />}
-      trailing={<span className="ops-attention-cta">{row.actionLabel}</span>}
-    />
+          <span>{label}</span>
+        </span>
+        {context ? <span className="text-body-sm text-fg-muted [overflow-wrap:anywhere]">{context}</span> : null}
+        <AttentionMeta row={row} />
+      </span>
+      {interactive ? (
+        <span className="shrink-0 self-center text-body-sm font-medium text-action-text" data-testid="attention-cta">
+          {row.actionLabel}
+        </span>
+      ) : null}
+    </>
   );
 
-  const className = `ops-attention-row is-${visual.color} is-${visual.urgency}`;
+  const className = dashRowClass(interactive);
+  const rowData = {
+    "data-testid": "attention-row",
+    "data-tone": tone,
+    "data-urgency": visual.urgency,
+  };
 
   if (createDirect) {
     return (
       <li>
-        <button type="button" className={className} onClick={() => onCreateProject?.(item)}>
+        <button type="button" className={className} {...rowData} onClick={() => onCreateProject?.(item)}>
           {body}
         </button>
       </li>
@@ -130,7 +147,7 @@ function AttentionRow({
   if (href && item.entity_type === "quote") {
     return (
       <li>
-        <Link to="/app/quotes/$quoteId" params={{ quoteId: item.entity_id }} className={className}>
+        <Link to="/app/quotes/$quoteId" params={{ quoteId: item.entity_id }} className={className} {...rowData}>
           {body}
         </Link>
       </li>
@@ -139,7 +156,7 @@ function AttentionRow({
   if (href && item.entity_type === "lead") {
     return (
       <li>
-        <Link to="/app/leads/$leadId" params={{ leadId: item.entity_id }} className={className}>
+        <Link to="/app/leads/$leadId" params={{ leadId: item.entity_id }} className={className} {...rowData}>
           {body}
         </Link>
       </li>
@@ -148,7 +165,7 @@ function AttentionRow({
   if (href && item.entity_type === "project") {
     return (
       <li>
-        <Link to="/app/projects/$projectId" params={{ projectId: item.entity_id }} className={className}>
+        <Link to="/app/projects/$projectId" params={{ projectId: item.entity_id }} className={className} {...rowData}>
           {body}
         </Link>
       </li>
@@ -157,13 +174,17 @@ function AttentionRow({
   if (href) {
     return (
       <li>
-        <a href={href} className={className}>
+        <a href={href} className={className} {...rowData}>
           {body}
         </a>
       </li>
     );
   }
-  return <li className={className}>{body}</li>;
+  return (
+    <li className={className} {...rowData}>
+      {body}
+    </li>
+  );
 }
 
 export function AttentionList({
@@ -182,7 +203,7 @@ export function AttentionList({
   const { items } = attentionQueueLimited(groups, { canCreateProject, limit });
   if (!items.length) return null;
   const body = (
-    <ul className="ops-attention-list">
+    <ul className="flex flex-col divide-y divide-border" data-testid="attention-list">
       {items.map((row) => (
         <AttentionRow
           key={`${row.item.entity_type}-${row.item.entity_id}`}
@@ -195,11 +216,13 @@ export function AttentionList({
   );
   if (!framed) return body;
   return (
-    <section className="ops-panel ops-attention-card is-active" aria-labelledby="attention-heading">
-      <h2 id="attention-heading" className="ops-section-title">
-        {he.attentionTitle}
-      </h2>
-      {body}
+    <section aria-labelledby="attention-heading">
+      <Card className="flex flex-col gap-3 p-4 sm:p-5">
+        <h2 id="attention-heading" className="text-h4 text-fg">
+          {he.attentionTitle}
+        </h2>
+        {body}
+      </Card>
     </section>
   );
 }

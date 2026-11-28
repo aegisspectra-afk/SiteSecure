@@ -4,7 +4,9 @@ import { useIsMutating, useMutation, useQuery, useQueryClient } from "@tanstack/
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { he } from "../../i18n/he";
-import { planQuotaMessage } from "../../lib/plan-quota";
+import { trackActivationMilestone } from "../../lib/marketing-analytics";
+import { planQuotaNotice, type PlanQuotaNotice } from "../../lib/plan-quota";
+import { PlanQuotaAlert } from "../billing/PlanQuotaAlert";
 import { can, roleDefaultScope } from "../../lib/can";
 import {
   draftHasContent,
@@ -200,6 +202,7 @@ export function QuoteBuilder({
     quote.id ? "saved" : "local",
   );
   const [formError, setFormError] = useState<string | null>(null);
+  const [quotaNotice, setQuotaNotice] = useState<PlanQuotaNotice | null>(null);
   const [gaps, setGaps] = useState<QuoteGap[]>(quote.validation?.gaps ?? []);
   const [publicUrl, setPublicUrl] = useState(quote.public_url ?? "");
   const [justSent, setJustSent] = useState(false);
@@ -365,6 +368,7 @@ export function QuoteBuilder({
       createGate.current = api
         .createQuote(workspaceId, headerPatch(draftRef.current))
         .then((row) => {
+          trackActivationMilestone(workspaceId, "first_quote_created", { source: "quote_builder" });
           applyRow(row);
           return row;
         })
@@ -599,10 +603,13 @@ export function QuoteBuilder({
     onSuccess: () => {
       setSaveState("saved");
       setSavedAt(Date.now());
+      setQuotaNotice(null);
     },
     onError: (err) => {
       setSaveState("error");
-      setFormError(planQuotaMessage(err) ?? (err instanceof ApiClientError ? err.message : he.quoteSaveError));
+      const notice = planQuotaNotice(err, planKey);
+      setQuotaNotice(notice);
+      setFormError(notice ? null : (err instanceof ApiClientError ? err.message : he.quoteSaveError));
     },
   });
 
@@ -1780,7 +1787,9 @@ export function QuoteBuilder({
       const row = live.id && !dirty ? live : await save.mutateAsync();
       void navigate({ to: "/app/quotes/$quoteId/preview", params: { quoteId: row.id } });
     } catch (err) {
-      setFormError(planQuotaMessage(err) ?? (err instanceof ApiClientError ? err.message : he.quoteSaveError));
+      const notice = planQuotaNotice(err, planKey);
+      setQuotaNotice(notice);
+      setFormError(notice ? null : (err instanceof ApiClientError ? err.message : he.quoteSaveError));
     } finally {
       skipRouteRef.current = false;
     }
@@ -1832,7 +1841,9 @@ export function QuoteBuilder({
       setReadinessHighlight(false);
       setConfirmSend(true);
     } catch (err) {
-      setFormError(planQuotaMessage(err) ?? (err instanceof ApiClientError ? err.message : he.quoteSaveError));
+      const notice = planQuotaNotice(err, planKey);
+      setQuotaNotice(notice);
+      setFormError(notice ? null : (err instanceof ApiClientError ? err.message : he.quoteSaveError));
     } finally {
       skipRouteRef.current = false;
     }
@@ -2375,7 +2386,7 @@ export function QuoteBuilder({
             {live.status === "approved" ? he.quoteLockedApproved : he.quoteLocked}
           </p>
         ) : null}
-        {formError ? <p className="text-sm text-danger">{formError}</p> : null}
+        <PlanQuotaAlert notice={quotaNotice} fallbackError={formError} workspaceId={workspaceId} />
         {busyAction ? (
           <p className="text-sm text-fg-muted" aria-live="polite">
             {busyAction === "pdf" || busyAction === "print"
@@ -2657,11 +2668,15 @@ export function QuoteBuilder({
                               phone: newCustomer.phone.trim() || undefined,
                             });
                             setNewCustomer({ display_name: "", email: "", phone: "" });
+                            setQuotaNotice(null);
                             pickCustomer({ id: created.id, name: created.display_name });
                           } catch (err) {
+                            const notice = planQuotaNotice(err, planKey);
+                            setQuotaNotice(notice);
                             setFormError(
-                              planQuotaMessage(err) ??
-                                (err instanceof ApiClientError ? err.message : he.customersError),
+                              notice
+                                ? null
+                                : (err instanceof ApiClientError ? err.message : he.customersError),
                             );
                           }
                         }}
@@ -2878,6 +2893,8 @@ export function QuoteBuilder({
           onGenerateCctv={() => generateCctvAlternatives.mutate()}
           onSelect={setActiveAlternativeId}
           onMarkRecommended={(id) => markRecommendedAlternative.mutate(id)}
+          alternativesUpgradeLocked={!planHasCapability(planKey, "quotes.alternatives")}
+          workspaceId={workspaceId}
         />
         {live.id ? (
           <QuoteSiteTourPhotos workspaceId={workspaceId} quoteId={live.id} canEdit={canEdit} />
@@ -3154,6 +3171,8 @@ export function QuoteBuilder({
         customerName={selectedName || undefined}
         onClose={() => setShareOpen(false)}
         whatsappDisabled={!whatsappPhoneOk || !planHasCapability(planKey, "comms.whatsapp")}
+        whatsappUpgradeLocked={!planHasCapability(planKey, "comms.whatsapp")}
+        workspaceId={workspaceId}
         onWhatsApp={
           planHasCapability(planKey, "comms.whatsapp")
             ? () => {

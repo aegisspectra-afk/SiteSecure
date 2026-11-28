@@ -1,22 +1,36 @@
+import { Alert } from "@site-secure/ui";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AuthFooter, AuthHydrateError, AuthLaunchScreen, AuthLayout } from "../components/auth";
 import { LoginForm } from "../components/LoginForm";
 import { he } from "../i18n/he";
-import { authErrorMessage } from "../lib/auth-errors";
-import { authLaunchSequence } from "../lib/auth-launch";
+import { authErrorMessage, unitLoginErrorMessage } from "../lib/auth-errors";
 import { landingPathForSession, sanitizeNextPath } from "../lib/auth-routes";
+import {
+  isInviteNextPath,
+  normalizeExtraSeats,
+  normalizePlanIntentKey,
+  resolveSignupIntent,
+  signupIntentSearchParams,
+} from "../lib/signup-intent";
 import { useSession } from "../lib/session";
 import { supabase } from "../lib/supabase";
 import { clearUnitSession, hasUnitSession, saveUnitSession } from "../lib/unit-session";
 
-type AuthNextSearch = { next?: string; msg?: string };
+type AuthNextSearch = { next?: string; msg?: string; plan?: string; seats?: number };
 
 export const Route = createFileRoute("/login")({
   validateSearch: (search: Record<string, unknown>): AuthNextSearch => {
     const next = typeof search.next === "string" ? search.next : undefined;
     const msg = typeof search.msg === "string" ? search.msg : undefined;
-    return { ...(next ? { next } : {}), ...(msg ? { msg } : {}) };
+    const plan = normalizePlanIntentKey(search.plan) ?? undefined;
+    const seats = plan ? normalizeExtraSeats(plan, search.seats) : 0;
+    return {
+      ...(next ? { next } : {}),
+      ...(msg ? { msg } : {}),
+      ...(plan ? { plan } : {}),
+      ...(seats > 0 ? { seats } : {}),
+    };
   },
   component: LoginPage,
 });
@@ -24,20 +38,31 @@ export const Route = createFileRoute("/login")({
 function LoginPage() {
   const { loading, user, session, error, refresh, signOut, api } = useSession();
   const navigate = useNavigate();
-  const { next: nextRaw, msg: authMsg } = Route.useSearch();
+  const { next: nextRaw, msg: authMsg, plan: queryPlan, seats: querySeats } = Route.useSearch();
   const next = sanitizeNextPath(nextRaw);
+  const isInviteFlow = isInviteNextPath(next);
   const shell = {
     title: he.loginTitle,
-    kicker: he.authWelcomeBack,
     heading: he.loginLead,
     description: he.loginDescription,
     variant: "login" as const,
-    tone: "premium" as const,
   };
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [launching, setLaunching] = useState(false);
-  const [launchReady, setLaunchReady] = useState(false);
+
+  const intent = useMemo(
+    () =>
+      resolveSignupIntent({
+        queryPlan,
+        querySeats,
+        userMetadata: (user?.user_metadata ?? null) as Record<string, unknown> | null,
+        sourcePath: "/login",
+        allowEnterprise: false,
+        ignoreStored: isInviteFlow,
+      }),
+    [isInviteFlow, queryPlan, querySeats, user?.user_metadata],
+  );
 
   const workspaceName = session?.memberships[0]?.workspace_name ?? null;
   const ready = Boolean(user && session && !loading);
@@ -54,12 +79,6 @@ function LoginPage() {
     setLaunching(true);
     void (async () => {
       const dest = landingPathForSession(session!, next);
-      if (session!.has_workspace && dest !== "/onboarding") {
-        await authLaunchSequence({
-          onWorkspace: () => setLaunchReady(false),
-          onReady: () => setLaunchReady(true),
-        });
-      }
       await navigate({ to: dest });
     })();
   }, [formError, navigate, next, ready, session, submitting]);
@@ -67,11 +86,8 @@ function LoginPage() {
   if (loading || launching || (user && session)) {
     return (
       <AuthLaunchScreen
-        phase={
-          launchReady ? "ready" : session?.has_workspace && !loading ? "workspace" : "session"
-        }
+        phase={session?.has_workspace && !loading ? "workspace" : "session"}
         workspaceName={workspaceName}
-        ready={launchReady}
       />
     );
   }
@@ -88,6 +104,12 @@ function LoginPage() {
     );
   }
 
+  const registerSearch = signupIntentSearchParams({
+    next,
+    plan: isInviteFlow ? undefined : intent?.plan_key,
+    seats: isInviteFlow ? undefined : intent?.extra_seats,
+  });
+
   return (
     <AuthLayout
       {...shell}
@@ -95,11 +117,7 @@ function LoginPage() {
         <AuthFooter
           prompt={he.noAccount}
           action={
-            <Link
-              to="/register"
-              search={next ? { next } : {}}
-              className="font-medium text-action transition-colors hover:underline"
-            >
+            <Link to="/register" search={registerSearch} className="auth-link">
               {he.loginSecondaryRegister}
             </Link>
           }
@@ -107,13 +125,9 @@ function LoginPage() {
       }
     >
       {authMsg ? (
-        <p
-          role="status"
-          data-testid="login-auth-msg"
-          className="mb-4 rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-950"
-        >
-          {authMsg}
-        </p>
+        <div data-testid="login-auth-msg" className="mb-5">
+          <Alert tone="info">{authMsg}</Alert>
+        </div>
       ) : null}
       <LoginForm
         loading={submitting}
@@ -134,7 +148,7 @@ function LoginPage() {
             await navigate({ to: "/unit" });
           } catch (err) {
             clearUnitSession();
-            setFormError(err instanceof Error ? err.message : he.sspUnitLoginInvalid);
+            setFormError(unitLoginErrorMessage(err));
           } finally {
             setSubmitting(false);
           }
@@ -143,7 +157,6 @@ function LoginPage() {
           setSubmitting(true);
           setFormError(null);
           setLaunching(true);
-          setLaunchReady(false);
           clearUnitSession();
           const { error: authError } = await supabase.auth.signInWithPassword({ email, password });
           if (authError) {
@@ -154,12 +167,6 @@ function LoginPage() {
           }
           const hydrated = await refresh();
           const dest = landingPathForSession(hydrated ?? null, next);
-          if (hydrated?.has_workspace && dest !== "/onboarding") {
-            await authLaunchSequence({
-              onWorkspace: () => setLaunchReady(false),
-              onReady: () => setLaunchReady(true),
-            });
-          }
           await navigate({ to: dest });
         }}
       />

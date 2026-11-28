@@ -1,8 +1,9 @@
-import { Button } from "@site-secure/ui";
+import { Alert, Button, Spinner } from "@site-secure/ui";
 import { ApiClientError } from "@site-secure/api-client";
 import { Link, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { AuthLayout } from "../../../components/AuthLayout";
+import { authButtonLinkClass } from "../../../components/auth/authButtonLink";
 import { he } from "../../../i18n/he";
 import { useSession } from "../../../lib/session";
 
@@ -41,7 +42,7 @@ function PortalInvitePage() {
   if (loading) {
     return (
       <AuthLayout {...shell}>
-        <p className="text-sm text-fg-muted">{he.loading}</p>
+        <PortalInviteLoading />
       </AuthLayout>
     );
   }
@@ -49,22 +50,16 @@ function PortalInvitePage() {
   if (!user) {
     return (
       <AuthLayout {...shell}>
-        <p className="mb-4 text-sm text-fg">{he.portalInviteAuthRequired}</p>
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <Link
-            to="/login"
-            search={{ next: invitePath }}
-            className="inline-flex h-11 items-center justify-center rounded-[var(--radius-control)] bg-action px-4 text-sm font-medium text-action-fg"
-          >
-            {he.loginTitle}
-          </Link>
-          <Link
-            to="/register"
-            search={{ next: invitePath }}
-            className="inline-flex h-11 items-center justify-center rounded-[var(--radius-control)] border border-border px-4 text-sm font-medium text-fg"
-          >
-            {he.registerTitle}
-          </Link>
+        <div className="flex flex-col gap-6">
+          <p className="text-body text-fg">{he.portalInviteAuthRequired}</p>
+          <div className="flex flex-col gap-3">
+            <Link to="/login" search={{ next: invitePath }} className={authButtonLinkClass("primary")}>
+              {he.loginTitle}
+            </Link>
+            <Link to="/register" search={{ next: invitePath }} className={authButtonLinkClass("secondary")}>
+              {he.registerTitle}
+            </Link>
+          </div>
         </div>
       </AuthLayout>
     );
@@ -82,18 +77,41 @@ function PortalInvitePage() {
 
   return (
     <AuthLayout {...shell}>
-      {preview.data?.customer_name ? <p className="mb-2 text-sm text-fg">{preview.data.customer_name}</p> : null}
-      {preview.data?.workspace_name ? <p className="mb-4 text-sm text-fg-muted">{preview.data.workspace_name}</p> : null}
-      {status === "wrong_account" ? (
-        <Button type="button" variant="secondary" onClick={() => void signOut()}>
-          {he.portalSignOut}
-        </Button>
-      ) : (
-        <Button type="button" loading={accept.isPending} disabled={status !== "valid"} onClick={() => accept.mutate()}>
-          {he.portalInviteAccept}
-        </Button>
-      )}
-      {error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
+      <div className="flex flex-col gap-6">
+        {preview.isLoading ? <PortalInviteLoading /> : null}
+        {preview.data?.customer_name || preview.data?.workspace_name ? (
+          <div className="flex flex-col gap-1 rounded-[var(--radius-panel)] border border-border bg-bg-1 p-4 sm:p-5">
+            {preview.data?.customer_name ? <p className="text-h4 text-fg">{preview.data.customer_name}</p> : null}
+            {preview.data?.workspace_name ? <p className="text-body text-fg-muted">{preview.data.workspace_name}</p> : null}
+          </div>
+        ) : null}
+        {error ? <Alert tone="danger">{error}</Alert> : null}
+        {status === "wrong_account" ? (
+          <Button type="button" variant="secondary" size="lg" className="w-full" onClick={() => void signOut()}>
+            {he.portalSignOut}
+          </Button>
+        ) : (
+          <Button
+            type="button"
+            size="lg"
+            className="w-full"
+            loading={accept.isPending}
+            disabled={status !== "valid"}
+            onClick={() => accept.mutate()}
+          >
+            {he.portalInviteAccept}
+          </Button>
+        )}
+      </div>
     </AuthLayout>
+  );
+}
+
+function PortalInviteLoading() {
+  return (
+    <p className="flex items-center gap-2 text-body text-fg-muted" role="status">
+      <Spinner size="sm" />
+      {he.loading}
+    </p>
   );
 }

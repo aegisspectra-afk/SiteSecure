@@ -18,9 +18,9 @@ const origin = typeof window !== "undefined" ? window.location.origin : "https:/
 
 function ProductPage() {
   usePublicSeo({
-    title: "סקירת מוצר — SITE SECURE",
+    title: "המערכת — SITE SECURE",
     description:
-      "סקירת מודולי SITE SECURE: לידים, לקוחות, הצעות, פרויקטים, שירות, טכנאים ודוחות — עם סימון זמינות כנה.",
+      "לידים, לקוחות, הצעות מחיר, פרויקטים, התקנות, קריאות שירות וטכנאים — סקירת הכלים הזמינים במערכת.",
     canonical: `${origin}/product`,
   });
 
@@ -29,10 +29,10 @@ function ProductPage() {
       <section className="mkt-dark mkt-section">
         <div className="mkt-container grid gap-10 lg:grid-cols-2 lg:items-center">
           <div>
-            <p className="mkt-kicker">פלטפורמה</p>
-            <h1 className="mkt-h1">כל העסק שלך. מערכת אחת.</h1>
+            <p className="mkt-kicker">המערכת</p>
+            <h1 className="mkt-h1">ניהול לקוחות, עבודה ושירות.</h1>
             <p className="mkt-lede">
-              SITE SECURE מחברת משרד ושטח: מליד והצעת מחיר, דרך התקנה ומסירה, ועד שירות שוטף — בעברית ו־RTL.
+              מליד והצעת מחיר, דרך התקנה ומסירה, ועד קריאות שירות — בעברית ומימין לשמאל.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Link
@@ -43,7 +43,7 @@ function ProductPage() {
                 התחילו בחינם
               </Link>
               <a href="#modules" className="mkt-btn mkt-btn-secondary">
-                לסייר במודולים
+                לכלים במערכת
               </a>
             </div>
           </div>
@@ -53,10 +53,8 @@ function ProductPage() {
 
       <section className="mkt-section" id="modules">
         <div className="mkt-container">
-          <h2 className="mkt-h2">סייר מודולים אינטראקטיבי</h2>
-          <p className="mkt-lede">
-            בחרו מודול — התצוגה מתעדכנת מיד. סטטוס זמינות: פעיל / חלקי / בקרוב. לא מציגים מודול מתוכנן כזמין.
-          </p>
+          <h2 className="mkt-h2">היכרות עם המערכת</h2>
+          <p className="mkt-lede">בחרו תחום כדי לראות מה כלול. סטטוס: פעיל / חלקי / בקרוב.</p>
           <div className="mt-8">
             <PlatformExplorer />
           </div>
@@ -68,8 +66,8 @@ function ProductPage() {
 
       <section className="mkt-section bg-[var(--mkt-white)]" id="workflow">
         <div className="mkt-container">
-          <h2 className="mkt-h2">רצף עבודה מקצה לקצה</h2>
-          <p className="mkt-lede">ליד → לקוח → סיור → הצעה → אישור → פרויקט → התקנה → מסירה → שירות.</p>
+          <h2 className="mkt-h2">מהביקור באתר ועד לטיפול השוטף</h2>
+          <p className="mkt-lede">ליד → לקוח → ביקור → הצעה → אישור → פרויקט → התקנה → מסירה → שירות.</p>
           <div className="mt-8">
             <InteractiveWorkflow />
           </div>
@@ -80,8 +78,7 @@ function ProductPage() {
         <div className="mkt-container max-w-3xl">
           <h2 className="mkt-h2">עבודה מהשטח</h2>
           <p className="mkt-lede">
-            במסלולים שכוללים שטח, טכנאים עובדים מהדפדפן בנייד: צ׳קליסט, תיעוד וחתימה. אפליקציה ייעודית בדרך —
-            בלי להציג אותה כמוצר זמין היום.
+            במסלולים שכוללים שטח, טכנאים עובדים מהדפדפן בנייד: צ׳קליסט, תיעוד וחתימה.
           </p>
           <Link to={MARKETING_ROUTES.solutionsTechnicians} className="mkt-btn mkt-btn-secondary mt-6">
             לפתרון טכנאים
@@ -97,7 +94,7 @@ function ProductPage() {
 
       <section className="mkt-section bg-[var(--mkt-white)]" id="onboarding">
         <div className="mkt-container">
-          <h2 className="mkt-h2">תצוגת הצטרפות</h2>
+          <h2 className="mkt-h2">הצטרפות</h2>
           <div className="mt-8">
             <OnboardingPreview />
           </div>
@@ -107,8 +104,8 @@ function ProductPage() {
       <section className="mkt-section" id="cta">
         <div className="mkt-container flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="mkt-h2">מוכנים לנהל את העסק במקום אחד?</h2>
-            <p className="mkt-lede">הרשמה למסלול Free או תיאום שיחה ל-Business/Enterprise.</p>
+            <h2 className="mkt-h2">רוצים להכיר את SITE SECURE?</h2>
+            <p className="mkt-lede">הרשמה למסלול Free או תיאום שיחה ל-Business ו-Enterprise.</p>
           </div>
           <div className="flex flex-col gap-3 sm:flex-row">
             <Link to={MARKETING_ROUTES.register} className="mkt-btn mkt-btn-primary">

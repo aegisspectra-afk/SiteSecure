@@ -20,7 +20,9 @@ from tests.test_ssp_c5_e2e_connection import _auth, _create_local_user, _passwor
 
 pytestmark = pytest.mark.live
 MARKER = "מחיר לדוגמה – עדכן"
+# seed_starter_catalog SKUs (metadata.starter_catalog=v1). B7 also seeds SS-SVC-MAINT-ANNUAL.
 STARTER_COUNT = 15
+WORKSPACE_PRODUCT_COUNT = 16  # starter + annual maintenance service from seed_quote_terms_b7
 
 
 @pytest.fixture(scope="module")
@@ -85,7 +87,7 @@ def test_loading_again_skips_existing_items_and_keeps_edits(settings):
     assert again.json() == {"inserted": 1, "skipped": STARTER_COUNT - 1, "missing_category": 0}
     cam_after = next(r for r in _products(s, ws) if r["sku"] == "SS-CAM-4MP-DOME")
     assert float(cam_after["list_price"]) == 455, "an edited price is never overwritten"
-    assert len(_products(s, ws)) == STARTER_COUNT
+    assert len(_products(s, ws)) == WORKSPACE_PRODUCT_COUNT
 
 
 def test_editing_the_price_clears_the_sample_marker(settings):
@@ -113,6 +115,6 @@ def test_starter_load_needs_catalog_edit_and_is_workspace_scoped(settings):
     assert denied.status_code == 403, _snippet(denied)
     other = api.post(f"/api/v1/workspaces/{ws_a}/catalog/starter", headers=_auth(owner_b))
     assert other.status_code in {403, 404}, _snippet(other)
-    assert len(_products(s, ws_a)) == STARTER_COUNT
+    assert len(_products(s, ws_a)) == WORKSPACE_PRODUCT_COUNT
     ok = api.post(f"/api/v1/workspaces/{ws_a}/catalog/starter", headers=_auth(owner_a))
     assert ok.status_code == 200, _snippet(ok)

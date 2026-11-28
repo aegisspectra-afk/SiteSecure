@@ -13,8 +13,20 @@ export function authRedirectUrl(
   return `${base}${path}`;
 }
 
-export function signupVerifyRedirectUrl(origin?: string): string {
-  return authRedirectUrl("/login", origin);
+export function signupVerifyRedirectUrl(
+  origin?: string,
+  opts?: { next?: string | null; plan?: string | null; seats?: number | null },
+): string {
+  const base = authRedirectUrl("/login", origin);
+  if (!opts) return base;
+  const params = new URLSearchParams();
+  if (opts.next) params.set("next", opts.next);
+  if (opts.plan) params.set("plan", opts.plan);
+  if (typeof opts.seats === "number" && Number.isFinite(opts.seats) && opts.seats > 0) {
+    params.set("seats", String(Math.floor(opts.seats)));
+  }
+  const qs = params.toString();
+  return qs ? `${base}?${qs}` : base;
 }
 
 export function resetPasswordRedirectUrl(origin?: string): string {

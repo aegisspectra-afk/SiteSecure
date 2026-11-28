@@ -28,7 +28,8 @@ import { CustomerNewQuoteButton } from "../quotes/CustomerNewQuoteButton";
 import { QuoteFlowSheet } from "../quotes/quote-creation/QuoteFlowSheet";
 import { NextActionDialog } from "../workflow/NextActionDialog";
 import { he } from "../../i18n/he";
-import { planQuotaMessage } from "../../lib/plan-quota";
+import { planQuotaNotice, type PlanQuotaNotice } from "../../lib/plan-quota";
+import { PlanQuotaAlert } from "../billing/PlanQuotaAlert";
 import {
   buildCustomerActivity,
   buildSiteStats,
@@ -194,6 +195,7 @@ export function CustomerProfile({
   const [billingAddress, setBillingAddress] = useState<StructuredAddress>(EMPTY_ADDRESS);
   const [hydrated, setHydrated] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quotaNotice, setQuotaNotice] = useState<PlanQuotaNotice | null>(null);
 
   const [siteSheet, setSiteSheet] = useState(false);
   const [siteName, setSiteName] = useState("");
@@ -483,10 +485,16 @@ export function CustomerProfile({
       });
     },
     onSuccess: () => {
+      setQuotaNotice(null);
+      setError(null);
       void queryClient.invalidateQueries({ queryKey: ["customer-docs", workspaceId, customerId] });
       if (fileRef.current) fileRef.current.value = "";
     },
-    onError: (err) => setError(planQuotaMessage(err) ?? (err instanceof Error ? err.message : he.customersError)),
+    onError: (err) => {
+      const notice = planQuotaNotice(err, session?.memberships[0]?.plan_key);
+      setQuotaNotice(notice);
+      setError(notice ? null : (err instanceof Error ? err.message : he.customersError));
+    },
   });
 
   const dirty =
@@ -732,6 +740,10 @@ export function CustomerProfile({
       <div className="customer-360-tabs">
         <Tabs tabs={profileTabs} value={tab} onChange={(id) => requestTabChange(id as CustomerProfileTab)} />
       </div>
+
+      {quotaNotice ? (
+        <PlanQuotaAlert notice={quotaNotice} workspaceId={workspaceId} />
+      ) : null}
 
       <div className="customer-360-body">
         {tab === "overview" ? (

@@ -232,13 +232,13 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="flex shrink-0 items-center gap-1 sm:gap-2">
             <button
               type="button"
-              className="inline-flex min-h-10 items-center gap-2 rounded-[var(--radius-control)] border border-border bg-bg-1 px-3 text-sm text-fg-muted transition-colors duration-200 hover:bg-bg-subtle hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              className="inline-flex min-h-[var(--tap-target)] min-w-[var(--tap-target)] items-center justify-center gap-2 rounded-[var(--radius-control)] border border-border bg-bg-1 px-3 text-body-sm text-fg-muted transition-colors duration-[var(--duration-fast)] hover:bg-[color-mix(in_srgb,var(--color-fg)_6%,transparent)] hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
               onClick={() => setCommandOpen(true)}
               aria-label={he.commandOpenSearch}
             >
               <Search className="size-4" aria-hidden />
               <span className="hidden sm:inline">{he.commandOpenSearch}</span>
-              <kbd className="ltr-meta hidden rounded border border-border px-1.5 py-0.5 text-[10px] text-fg-subtle md:inline">
+              <kbd className="ltr-meta hidden rounded-[var(--radius-sm)] border border-border px-1.5 text-caption text-fg-subtle md:inline">
                 Ctrl K
               </kbd>
             </button>
@@ -252,7 +252,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <main id="main" className="ops-main flex-1 p-4 lg:p-6">
           {isDemo ? (
             <div
-              className="mb-3 rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-fg"
+              className="mx-auto mb-4 max-w-[90rem] rounded-[var(--radius-control)] border border-[color-mix(in_srgb,var(--color-warning)_30%,transparent)] bg-warning-subtle px-3 py-2 text-body-sm text-fg"
               role="status"
               data-testid="demo-env-banner"
             >
@@ -261,7 +261,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           ) : null}
           {workspaceSwitching ? (
             <div
-              className="flex min-h-[40vh] items-center justify-center text-sm text-fg-muted"
+              className="flex min-h-[40vh] items-center justify-center text-body text-fg-muted"
               role="status"
               aria-live="polite"
             >

@@ -1,33 +1,49 @@
-import { Skeleton } from "@site-secure/ui";
+import { Skeleton, Spinner } from "@site-secure/ui";
 import { he } from "../../i18n/he";
+
+const block = "bg-[color-mix(in_srgb,var(--color-fg)_9%,transparent)]";
+const panel = "flex flex-col gap-3 rounded-[var(--radius-panel)] border border-border bg-bg-1 p-4 sm:p-5";
 
 export function DashboardSkeleton() {
   return (
     <div
-      className="ops-dashboard ops-command-center ops-dashboard-v3 ops-dashboard-skeleton flex flex-col gap-4"
+      className="@container mx-auto flex w-full max-w-[90rem] flex-col gap-6"
       role="status"
       aria-label={he.loadingOperations}
       aria-busy="true"
+      data-testid="dashboard-skeleton"
     >
-      <div className="ops-cmd-header">
-        <div className="ops-cmd-header-main min-w-0 space-y-2">
-          <Skeleton className="h-3 w-36" />
-          <Skeleton className="h-7 w-56" />
-          <Skeleton className="h-3 w-40" />
-        </div>
-        <Skeleton className="hidden h-11 w-64 md:block" />
+      <div className="flex flex-col gap-2">
+        <p className="flex items-center gap-2 text-body-sm text-fg-muted">
+          <Spinner size="sm" />
+          <span>{he.loadingOperations}</span>
+        </p>
+        <Skeleton className={`h-8 w-56 max-w-full ${block}`} />
       </div>
-      <div className="ops-signal-strip" aria-hidden>
-        <Skeleton className="h-12 w-full rounded-[var(--radius-panel)]" />
-        <Skeleton className="h-12 w-full rounded-[var(--radius-panel)]" />
-        <Skeleton className="h-12 w-full rounded-[var(--radius-panel)]" />
-        <Skeleton className="h-12 w-full rounded-[var(--radius-panel)]" />
+      <div className="grid grid-cols-3 gap-3" aria-hidden>
+        {[0, 1, 2].map((key) => (
+          <div key={key} className={`${panel} min-h-[5.5rem] justify-between`}>
+            <Skeleton className={`h-4 w-20 max-w-full ${block}`} />
+            <Skeleton className={`h-7 w-10 ${block}`} />
+          </div>
+        ))}
       </div>
-      <div className="ops-v3-ops-grid">
-        <Skeleton className="h-44 w-full rounded-[var(--radius-panel)]" />
-        <Skeleton className="h-28 w-full rounded-[var(--radius-panel)]" />
+      <div className="grid gap-4 @4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" aria-hidden>
+        {[4, 2].map((rows, index) => (
+          <div key={index} className={panel}>
+            <Skeleton className={`h-5 w-32 ${block}`} />
+            {Array.from({ length: rows }, (_, row) => (
+              <div key={row} className="flex items-center gap-3 py-2">
+                <Skeleton className={`size-2.5 shrink-0 rounded-full ${block}`} />
+                <div className="flex flex-1 flex-col gap-2">
+                  <Skeleton className={`h-4 w-3/5 ${block}`} />
+                  <Skeleton className={`h-3.5 w-2/5 ${block}`} />
+                </div>
+              </div>
+            ))}
+          </div>
+        ))}
       </div>
-      <Skeleton className="h-40 w-full rounded-[var(--radius-panel)]" />
     </div>
   );
 }

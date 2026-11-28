@@ -101,7 +101,7 @@ def test_customer_quota_enforced_live(settings):
         headers=_auth(token),
         json={"display_name": f"Over {uuid.uuid4().hex[:6]}"},
     )
-    assert blocked.status_code == 403, blocked.text
+    assert blocked.status_code == 409, blocked.text
     body = blocked.json()["error"]
     assert body["code"] == "PLAN_LIMIT_REACHED"
     assert body.get("details", {}).get("resource") == "customers"
@@ -145,7 +145,7 @@ def test_quote_quota_enforced_live(settings):
         headers=_auth(token),
         json={},
     )
-    assert blocked.status_code == 403, blocked.text
+    assert blocked.status_code == 409, blocked.text
     assert blocked.json()["error"]["code"] == "PLAN_LIMIT_REACHED"
     assert blocked.json()["error"]["details"]["resource"] == "quotes"
 
@@ -190,8 +190,8 @@ def test_storage_upload_rejects_when_over_quota_live(settings):
     if not service_key:
         pytest.skip("service role required")
 
-    solo_bytes = 15 * (1024**3)
-    # Fill almost the entire Solo storage quota with a pending reservation.
+    # C1 Free storage_gb=1 — fill almost the entire Free quota with a pending reservation.
+    free_bytes = 1 * (1024**3)
     with httpx.Client(timeout=30) as client:
         planted = client.post(
             f"{settings.supabase_url}/rest/v1/documents",
@@ -208,7 +208,7 @@ def test_storage_upload_rejects_when_over_quota_live(settings):
                 "kind": "document",
                 "storage_bucket": "documents",
                 "storage_path": f"{workspace_id}/customer/{customer_id}/{uuid.uuid4()}/pad.bin",
-                "reserved_bytes": solo_bytes - 100,
+                "reserved_bytes": free_bytes - 100,
             },
         )
     assert planted.status_code in {200, 201, 204}, planted.text
@@ -224,7 +224,7 @@ def test_storage_upload_rejects_when_over_quota_live(settings):
             "byte_size": 200,
         },
     )
-    assert blocked.status_code == 403, blocked.text
+    assert blocked.status_code == 409, blocked.text
     assert blocked.json()["error"]["code"] == "PLAN_LIMIT_REACHED"
     assert blocked.json()["error"]["details"]["resource"] == "storage"
 

@@ -9,6 +9,16 @@ const ALLOWED_NEXT = [
   /^\/portal\/invite\/[A-Za-z0-9_-]{16,}$/,
 ];
 
+export type SessionRouteShape = {
+  has_workspace: boolean;
+  is_platform_admin?: boolean | null;
+  memberships: {
+    features?: string[] | null;
+    role_key?: string | null;
+    onboarding_completed?: boolean | null;
+  }[];
+};
+
 export function guestEntryPath(): "/login" {
   return "/login";
 }
@@ -36,7 +46,7 @@ export function afterAuthPath(hasWorkspace: boolean, next?: string | null): stri
   return hasWorkspace ? "/app" : "/onboarding";
 }
 
-/** After the 4-step solo setup, enter Site Secure ops — not the product picker. */
+/** After setup, enter Site Secure ops — not the product picker. */
 export function onboardingEnterPath(): "/app" {
   return "/app";
 }
@@ -45,19 +55,23 @@ function siteSecureEntryForMembership(membership: { role_key?: string | null } |
   return homeVariant(membership?.role_key ?? undefined) === "today" ? "/app/today" : "/app";
 }
 
+export function isIncompleteOwnerWorkspace(
+  membership: { role_key?: string | null; onboarding_completed?: boolean | null } | undefined,
+): boolean {
+  return Boolean(membership && membership.role_key === "owner" && membership.onboarding_completed === false);
+}
+
 /**
- * DEMO-4: where a signed-in user lands. A single-workspace user (an owner included) goes
- * straight to Site Secure (/app; technicians land on /app/today).
- * /platform (the product picker) is for platform admins and users with several workspaces,
- * and for a workspace without Site Secure (e.g. SSP only) so nobody lands on a locked shell.
- * A safe ?next= deep link (invites) still wins.
+ * Deterministic post-authentication routing priority:
+ * 1. Account/session errors are handled explicitly by auth gates before routing.
+ * 2. Valid invite deep-link (`?next=/invite/...` or `/portal/invite/...`) wins before onboarding.
+ * 3. No workspace -> `/onboarding`.
+ * 4. Platform admin or multi-workspace user -> `/platform`.
+ * 5. Single workspace with incomplete owner onboarding (`onboarding_completed === false`) -> `/onboarding`.
+ * 6. Completed Site Secure workspace -> `/app` (or `/app/today` for technicians); otherwise `/platform`.
  */
 export function landingPathForSession(
-  session: {
-    has_workspace: boolean;
-    is_platform_admin?: boolean | null;
-    memberships: { features?: string[] | null; role_key?: string | null }[];
-  } | null,
+  session: SessionRouteShape | null,
   next?: string | null,
 ): string {
   const safe = sanitizeNextPath(next);
@@ -65,8 +79,10 @@ export function landingPathForSession(
   if (!session?.has_workspace || session.memberships.length === 0) return "/onboarding";
   if (session.is_platform_admin) return "/platform";
   if (session.memberships.length > 1) return "/platform";
-  return isProductAvailable("site_secure", session.memberships[0]?.features ?? [])
-    ? siteSecureEntryForMembership(session.memberships[0])
+  const primary = session.memberships[0];
+  if (isIncompleteOwnerWorkspace(primary)) return "/onboarding";
+  return isProductAvailable("site_secure", primary?.features ?? [])
+    ? siteSecureEntryForMembership(primary)
     : "/platform";
 }
 

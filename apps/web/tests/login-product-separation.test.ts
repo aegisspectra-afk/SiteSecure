@@ -6,7 +6,7 @@ import { afterAuthPath, guestEntryPath } from "../src/lib/auth-routes";
 
 describe("separate product login screens", () => {
   it("keeps SITE SECURE login copy on security operations", () => {
-    expect(he.loginLead).toBe("התחברות ל־SITE SECURE");
+    expect(he.loginLead).toBe("ברוכים הבאים ל־SITE SECURE");
     expect(he.loginDescription).toMatch(/מערכות אבטחה ושירות/);
     expect(he.loginLead).not.toBe(workforce.loginLead);
     expect(he.loginDescription).not.toBe(workforce.loginDescription);

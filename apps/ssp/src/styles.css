@@ -13,7 +13,7 @@ body,
 body {
   margin: 0;
   font-family: system-ui, "Segoe UI", sans-serif;
-  background: var(--color-bg-0, #eef1f5);
+  background: var(--color-bg-0, #f1f5f9);
   color: var(--color-fg, #0f172a);
 }
 
@@ -26,7 +26,7 @@ body {
   padding: 2rem 1.25rem;
   background:
     radial-gradient(ellipse 80% 50% at 50% -10%, color-mix(in srgb, var(--color-action, #0b6bcb) 18%, transparent), transparent),
-    var(--color-bg-0, #eef1f5);
+    var(--color-bg-0, #f1f5f9);
 }
 
 .ssp-foundation__panel {

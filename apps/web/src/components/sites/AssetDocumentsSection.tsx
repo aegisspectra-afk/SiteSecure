@@ -4,9 +4,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Camera, FileText } from "lucide-react";
 import { useRef, useState } from "react";
 import { he } from "../../i18n/he";
-import { planQuotaMessage } from "../../lib/plan-quota";
+import { activeMembership } from "../../lib/active-membership";
+import { planQuotaNotice, type PlanQuotaNotice } from "../../lib/plan-quota";
 import { formatAssetDate } from "../../lib/site-assets";
 import { useSession } from "../../lib/session";
+import { PlanQuotaAlert } from "../billing/PlanQuotaAlert";
 
 export function AssetDocumentsSection({
   assetId,
@@ -17,10 +19,12 @@ export function AssetDocumentsSection({
 }) {
   const { session, api } = useSession();
   const queryClient = useQueryClient();
-  const workspaceId = session?.memberships[0]?.workspace_id;
+  const membership = activeMembership(session);
+  const workspaceId = membership?.workspace_id;
   const fileRef = useRef<HTMLInputElement>(null);
   const cameraRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [quotaNotice, setQuotaNotice] = useState<PlanQuotaNotice | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [phase, setPhase] = useState<"idle" | "uploading" | "success" | "error">("idle");
 
@@ -57,6 +61,7 @@ export function AssetDocumentsSection({
     onSuccess: () => {
       setPhase("success");
       setError(null);
+      setQuotaNotice(null);
       void queryClient.invalidateQueries({ queryKey: ["equipment-docs", workspaceId, assetId] });
       void queryClient.invalidateQueries({ queryKey: ["equipment-lifecycle", workspaceId, assetId] });
       if (fileRef.current) fileRef.current.value = "";
@@ -65,7 +70,9 @@ export function AssetDocumentsSection({
     },
     onError: (err) => {
       setPhase("error");
-      setError(planQuotaMessage(err) ?? (err instanceof Error ? err.message : he.assetDocumentsError));
+      const notice = planQuotaNotice(err, membership?.plan_key);
+      setQuotaNotice(notice);
+      setError(notice ? null : (err instanceof Error ? err.message : he.assetDocumentsError));
     },
   });
 
@@ -76,6 +83,7 @@ export function AssetDocumentsSection({
       const { url } = await api.getDocumentUrl(workspaceId, id);
       window.open(url, "_blank", "noopener,noreferrer");
     } catch (err) {
+      setQuotaNotice(null);
       setError(err instanceof ApiClientError ? err.message : he.sitesDocOpenFailed);
     } finally {
       setOpeningId(null);
@@ -86,11 +94,7 @@ export function AssetDocumentsSection({
 
   return (
     <div className="space-y-3" data-testid="asset-documents">
-      {error ? (
-        <p className="text-sm text-danger" role="alert">
-          {error}
-        </p>
-      ) : null}
+      <PlanQuotaAlert notice={quotaNotice} fallbackError={error} workspaceId={workspaceId} />
 
       {canUpload ? (
         <>

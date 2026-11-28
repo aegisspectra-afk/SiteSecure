@@ -1,6 +1,6 @@
 export { AuthAlert, AuthFooter } from "./AuthFooter";
 export { AuthBrandPanel } from "./AuthBrandPanel";
-export { AuthExperienceProvider, useAuthExperience } from "./AuthExperience";
+export { AuthEmailNotice } from "./AuthEmailNotice";
 export { AuthField } from "./AuthField";
 export { AuthForm } from "./AuthForm";
 export { AuthHeader } from "./AuthHeader";

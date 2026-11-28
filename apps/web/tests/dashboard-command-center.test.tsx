@@ -15,12 +15,14 @@ vi.mock("@tanstack/react-router", () => ({
     className,
     params,
     search,
+    ...rest
   }: {
     to: string;
     children: ReactNode;
     className?: string;
     params?: Record<string, string>;
     search?: Record<string, string>;
+    [key: string]: unknown;
   }) => {
     let href = typeof to === "string" ? to : "#";
     if (params) {
@@ -31,7 +33,11 @@ vi.mock("@tanstack/react-router", () => ({
       if (qs) href = `${href}?${qs}`;
     }
     return (
-      <a href={href} className={className}>
+      <a
+        href={href}
+        className={className}
+        {...Object.fromEntries(Object.entries(rest).filter(([key]) => key.startsWith("data-")))}
+      >
         {children}
       </a>
     );
@@ -78,7 +84,7 @@ describe("dashboard premium command center", () => {
     expect(screen.getByText(he.todayTitle)).toBeInTheDocument();
     expect(screen.getByText(he.todayRestDay)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: he.dashViewToday })).toBeInTheDocument();
-    expect(document.querySelector(".ops-today-card.is-empty")).toBeTruthy();
+    expect(screen.getByTestId("dash-today")).toHaveAttribute("data-state", "empty");
   });
 
   it("renders recent quotes as a scannable list, not an admin table", () => {
@@ -101,7 +107,7 @@ describe("dashboard premium command center", () => {
     expect(screen.getByText("לקוח א")).toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: he.recentQuotesViewAll })).toBeInTheDocument();
-    expect(document.querySelector(".ops-recent-panel.is-dash5")).toBeTruthy();
+    expect(screen.getAllByTestId("recent-quote-row")).toHaveLength(1);
   });
 
   it("keeps hierarchical quick actions with a primary create", () => {
@@ -121,11 +127,8 @@ describe("dashboard premium command center", () => {
     expect(screen.getByText(/דני/)).toBeInTheDocument();
     expect(screen.queryByText(/@/)).not.toBeInTheDocument();
     expect(screen.getByText("2")).toBeInTheDocument();
-    expect(document.querySelector(".ops-qa.is-premium")).toBeTruthy();
-    expect(document.querySelector(".ops-command-hero.is-compact-cc")).toBeTruthy();
-    expect(document.querySelector(".ops-command-hero.is-dash12-hero")).toBeTruthy();
-    expect(screen.getByRole("button", { name: he.newQuoteAction })).toBeInTheDocument();
-    expect(document.querySelector(".ops-qa-primary.is-quote-cta")).toBeTruthy();
+    expect(within(screen.getByTestId("dash-hero")).getByTestId("dash-quick-actions")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: he.newQuoteAction })).toHaveLength(1);
   });
 
   it("shows pipeline balance metric with LTR isolation when summary provided", () => {
@@ -151,17 +154,15 @@ describe("dashboard premium command center", () => {
         }}
       />,
     );
-    const balance = document.querySelector(".ops-command-balance");
-    expect(balance).toBeTruthy();
-    expect(document.querySelector(".ops-command-hero.has-balance")).toBeTruthy();
-    expect(document.querySelector(".ops-command-balance-value .ss-dashboard-money")).toBeTruthy();
-    expect(balance?.getAttribute("href")).toContain("/app/analytics");
-    // Greeting + signals share one lead cell so signals never sit in the balance column.
-    const lead = document.querySelector(".ops-command-hero-lead");
-    expect(lead).toBeTruthy();
-    expect(lead?.querySelector(".ops-command-hero-body.is-signals")).toBeTruthy();
-    expect(lead?.querySelector(".ops-command-balance")).toBeNull();
-    expect(document.querySelector(".ops-command-hero-signals.is-chips")).toBeTruthy();
+    const balance = screen.getByTestId("dash-balance");
+    expect(screen.getByTestId("dash-hero")).toHaveAttribute("data-balance", "true");
+    expect(screen.getByTestId("dash-balance-value").querySelector(".ss-dashboard-money")).toBeTruthy();
+    expect(balance.getAttribute("href")).toContain("/app/analytics");
+    // Signals and balance are sibling cells: signals never sit inside the balance link.
+    const signals = screen.getByTestId("dash-signals");
+    expect(within(balance).queryByTestId("dash-signals")).toBeNull();
+    expect(within(signals).queryByTestId("dash-balance")).toBeNull();
+    expect(screen.getByTestId("dash-greeting").closest("[data-testid='dash-balance']")).toBeNull();
   });
 
   it("hides create CTA for read-only hero", () => {
@@ -188,7 +189,7 @@ describe("dashboard premium command center", () => {
       />,
     );
     expect(screen.queryByRole("button", { name: he.newQuoteAction })).not.toBeInTheDocument();
-    expect(document.querySelector(".ops-qa-primary")).toBeNull();
+    expect(screen.queryByTestId("dash-quick-actions")).toBeNull();
   });
 
   it("never greets with technical email or QA identifiers", () => {
@@ -198,7 +199,7 @@ describe("dashboard premium command center", () => {
         showCreate={false}
       />,
     );
-    const hello = () => document.querySelector(".ops-command-hero-hello")?.textContent ?? "";
+    const hello = () => screen.getByTestId("dash-greeting").textContent ?? "";
     expect(hello()).not.toMatch(/phase1b/i);
     expect(hello()).not.toMatch(/@/);
     expect(hello()).not.toMatch(/,/);
@@ -223,11 +224,11 @@ describe("dashboard premium command center", () => {
         showCreate={false}
       />,
     );
-    const compose = document.querySelector(".ops-command-hero-compose");
-    expect(compose).toBeTruthy();
-    expect(compose?.children.length).toBeGreaterThan(0);
-    // No ghost metric/action column node beside identity
-    expect(document.querySelector(".ops-command-hero-grid")).toBeNull();
-    expect(document.querySelector(".ops-command-hero-primary")).toBeNull();
+    const overview = screen.getByTestId("dash-overview");
+    expect(overview.children.length).toBeGreaterThan(0);
+    // No ghost balance column beside the signals when there is no summary.
+    expect(screen.queryByTestId("dash-balance")).toBeNull();
+    expect(overview.children).toHaveLength(1);
+    expect(screen.getByTestId("dash-hero")).toHaveAttribute("data-balance", "false");
   });
 });

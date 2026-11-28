@@ -569,6 +569,60 @@ def test_revoked_session_is_denied_on_each_request():
     )
 
 
-@pytest.mark.skip(reason="Requires local Supabase with 20261020120000 + 20261020140000 applied")
+@pytest.mark.live
 def test_live_authenticated_cannot_insert_device_session():
-    raise AssertionError("unreachable: live RLS proof is blocked until Local Supabase")
+    """Local RLS: authenticated must not INSERT into ssp_site_device_sessions (service_role only)."""
+    import os
+    from urllib.parse import urlparse
+
+    import httpx
+
+    from app.config import get_settings
+
+    get_settings.cache_clear()
+    settings = get_settings()
+    host = (urlparse(settings.supabase_url).hostname or "").lower()
+    if host not in {"127.0.0.1", "localhost"}:
+        pytest.skip("local Supabase only")
+    db_url = os.environ.get("SITESECURE_ISOLATED_DB_URL") or ""
+    if not db_url:
+        pytest.skip("SITESECURE_ISOLATED_DB_URL required for live session RLS probe")
+
+    # Table from 20261020140000 — skip cleanly if migration missing on this DB.
+    try:
+        import psycopg
+    except ImportError:
+        pytest.skip("psycopg required")
+    with psycopg.connect(db_url) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT to_regclass('public.ssp_site_device_sessions')")
+            if cur.fetchone()[0] is None:
+                pytest.skip("ssp_site_device_sessions missing — apply 20261020140000")
+
+    # Password-grant a seeded user and attempt a direct PostgREST insert (must fail).
+    with httpx.Client(timeout=30) as client:
+        tok = client.post(
+            f"{settings.supabase_url}/auth/v1/token?grant_type=password",
+            headers={"apikey": settings.supabase_anon_key, "Content-Type": "application/json"},
+            json={"email": "ss.phase3.a@sitesecure.test", "password": "Test-Pass-2026!"},
+        )
+        if tok.status_code != 200:
+            pytest.skip(f"password grant failed: {tok.status_code}")
+        jwt = tok.json()["access_token"]
+        denied = client.post(
+            f"{settings.supabase_url}/rest/v1/ssp_site_device_sessions",
+            headers={
+                "apikey": settings.supabase_anon_key,
+                "Authorization": f"Bearer {jwt}",
+                "Content-Type": "application/json",
+                "Prefer": "return=minimal",
+            },
+            json={
+                "device_id": "00000000-0000-4000-8000-000000000001",
+                "token_hash": "ab" * 32,
+                "status": "active",
+                "expires_at": "2099-01-01T00:00:00Z",
+            },
+        )
+    assert denied.status_code in {401, 403, 404, 409, 400}, denied.text
+    assert denied.status_code not in {200, 201}

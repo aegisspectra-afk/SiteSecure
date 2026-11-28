@@ -13,7 +13,7 @@ body,
 body {
   margin: 0;
   font-family: system-ui, "Segoe UI", sans-serif;
-  background: var(--color-bg-0, #eef1f5);
+  background: var(--color-bg-0, #f1f5f9);
   color: var(--color-fg, #0f172a);
 }
 
@@ -26,7 +26,7 @@ body {
     max(1rem, env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-inline-start, 0px));
   background:
     radial-gradient(900px 420px at 100% 0%, rgba(15, 118, 110, 0.16), transparent 58%),
-    linear-gradient(180deg, #ccfbf1 0%, #eef1f5 42%, #eef1f5 100%);
+    linear-gradient(180deg, #ccfbf1 0%, #f1f5f9 42%, #f1f5f9 100%);
 }
 
 .wf-login-card {

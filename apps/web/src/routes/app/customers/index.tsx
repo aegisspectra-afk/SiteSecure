@@ -18,8 +18,10 @@ import { he } from "../../../i18n/he";
 import { can } from "../../../lib/can";
 import { buildCustomerDirectoryRows, type CustomerDirectoryFilter } from "../../../lib/customer-directory";
 import { downloadCsv } from "../../../lib/download-blob";
-import { planQuotaMessage } from "../../../lib/plan-quota";
+import { planQuotaNotice, type PlanQuotaNotice } from "../../../lib/plan-quota";
+import { trackActivationMilestone } from "../../../lib/marketing-analytics";
 import { useSession } from "../../../lib/session";
+import { PlanQuotaAlert } from "../../../components/billing/PlanQuotaAlert";
 
 export const Route = createFileRoute("/app/customers/")({
   component: CustomersPage,
@@ -52,14 +54,26 @@ function CustomersBody() {
 
   const { query, setQuery, debouncedQuery } = useCustomerDirectorySearch();
   const [filter, setFilter] = useState<CustomerDirectoryFilter>({});
-  const [creating, setCreating] = useState(false);
+  const [creating, setCreating] = useState(() => {
+    try {
+      if (sessionStorage.getItem("ss-open-new-customer") === "1") {
+        sessionStorage.removeItem("ss-open-new-customer");
+        return true;
+      }
+    } catch {
+      /* ignore */
+    }
+    return false;
+  });
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [formQuotaNotice, setFormQuotaNotice] = useState<PlanQuotaNotice | null>(null);
   const [createdCustomerId, setCreatedCustomerId] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [importQuotaNotice, setImportQuotaNotice] = useState<PlanQuotaNotice | null>(null);
   const [importCsvText, setImportCsvText] = useState<string | null>(null);
   const [importPreview, setImportPreview] = useState<{
     rows: {
@@ -161,11 +175,13 @@ function CustomersBody() {
         phone: phone.trim() || undefined,
       }),
     onSuccess: (row) => {
+      trackActivationMilestone(workspaceId, "first_customer_created", { source: "customers" });
       setCreating(false);
       setName("");
       setEmail("");
       setPhone("");
       setFormError(null);
+      setFormQuotaNotice(null);
       void queryClient.invalidateQueries({ queryKey: ["customers", workspaceId] });
       void queryClient.invalidateQueries({ queryKey: ["activation-customers", workspaceId] });
       void queryClient.invalidateQueries({ queryKey: ["usage", workspaceId] });
@@ -177,7 +193,9 @@ function CustomersBody() {
       }
     },
     onError: (err) => {
-      setFormError(planQuotaMessage(err) ?? (err instanceof ApiClientError ? err.message : he.customersError));
+      const notice = planQuotaNotice(err, membership?.plan_key);
+      setFormQuotaNotice(notice);
+      setFormError(notice ? null : (err instanceof ApiClientError ? err.message : he.customersError));
     },
   });
 
@@ -204,17 +222,21 @@ function CustomersBody() {
       setImportCsvText(text);
       setImportPreview(preview);
       setImportMessage(null);
+      setImportQuotaNotice(null);
     },
     onError: (err) => {
       setImportPreview(null);
       setImportCsvText(null);
-      setImportMessage(planQuotaMessage(err) ?? (err instanceof ApiClientError ? err.message : he.customersError));
+      const notice = planQuotaNotice(err, membership?.plan_key);
+      setImportQuotaNotice(notice);
+      setImportMessage(notice ? null : (err instanceof ApiClientError ? err.message : he.customersError));
     },
   });
 
   const importCsv = useMutation({
     mutationFn: async (text: string) => api.importCustomersCsv(workspaceId!, text),
     onSuccess: (result) => {
+      setImportQuotaNotice(null);
       setImportMessage(he.customersImportResult(result.created, result.skipped));
       if (result.errors.length) {
         setImportMessage(`${he.customersImportResult(result.created, result.skipped)}. ${result.errors.slice(0, 5).join(" · ")}`);
@@ -225,7 +247,9 @@ function CustomersBody() {
       void queryClient.invalidateQueries({ queryKey: ["usage", workspaceId] });
     },
     onError: (err) => {
-      setImportMessage(planQuotaMessage(err) ?? (err instanceof ApiClientError ? err.message : he.customersError));
+      const notice = planQuotaNotice(err, membership?.plan_key);
+      setImportQuotaNotice(notice);
+      setImportMessage(notice ? null : (err instanceof ApiClientError ? err.message : he.customersError));
     },
   });
 
@@ -277,7 +301,9 @@ function CustomersBody() {
         onImportFile={canCreate ? (file) => previewCsv.mutate(file) : undefined}
       />
       {exportError ? <p className="text-sm text-danger">{exportError}</p> : null}
-      {importMessage ? (
+      {importQuotaNotice ? (
+        <PlanQuotaAlert notice={importQuotaNotice} workspaceId={workspaceId} testId="customers-import-quota" />
+      ) : importMessage ? (
         <p className="text-sm text-fg-muted" data-testid="customers-import-message">
           {importMessage}
         </p>
@@ -342,6 +368,8 @@ function CustomersBody() {
         open={creating}
         pending={create.isPending}
         error={formError}
+        quotaNotice={formQuotaNotice}
+        workspaceId={workspaceId}
         name={name}
         email={email}
         phone={phone}

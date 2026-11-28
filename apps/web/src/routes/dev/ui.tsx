@@ -9,6 +9,8 @@ import {
   PageHeader,
   ProgressList,
   Radio,
+  Skeleton,
+  Spinner,
   Status,
   SuccessState,
   Switch,
@@ -49,6 +51,30 @@ function PrimitiveGallery() {
         <Button variant="primary" loading>
           שלח הצעת מחיר
         </Button>
+      </Card>
+      <Card className="flex flex-col gap-4" data-testid="dev-polish-141">
+        <h2 className="text-h4 text-fg">Link buttons · Spinner · surface layers</h2>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="link">פתח הצעה</Button>
+          <Button variant="link" disabled>
+            פתח הצעה
+          </Button>
+          <Button variant="link" loading>
+            פתח הצעה
+          </Button>
+          <Spinner label="טוען" />
+          <Spinner size="sm" />
+          <Spinner size="lg" />
+          <Skeleton className="h-6 w-32" />
+        </div>
+        <div className="flex flex-col gap-2 rounded-[var(--radius-control)] bg-bg-subtle p-3" data-testid="dev-nested-subtle">
+          <p className="text-body-sm text-fg-muted">bg-subtle on a bg-1 card (nested well)</p>
+          <div className="flex flex-wrap items-center gap-3">
+            <Badge>ניטרלי</Badge>
+            <Button variant="secondary">משני</Button>
+            <Button variant="ghost">רפאים</Button>
+          </div>
+        </div>
       </Card>
       <section className="flex flex-col gap-6" dir="rtl">
         <PageHeader title="Premium Mobile Foundation" description="Phase 1A opt-in primitives — not production data" />

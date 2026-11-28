@@ -1,15 +1,8 @@
 import type { BusinessChart, DashboardSummary } from "@site-secure/api-client";
+import { cn } from "@site-secure/ui";
 import { useEffect, useState, type ReactNode } from "react";
 import { he } from "../../i18n/he";
-import {
-  dayPeriod,
-  greetingForPeriod,
-  heroSurface,
-  msUntilNextDayPeriod,
-  type DayPeriod,
-  type HeroSurface,
-} from "../../lib/greeting";
-import { useTheme } from "../../lib/use-theme";
+import { dayPeriod, greetingForPeriod, msUntilNextDayPeriod, type DayPeriod } from "../../lib/greeting";
 import { givenName } from "../../lib/workspace-header";
 import { DashboardCommandBalance } from "./DashboardCommandBalance";
 import { DashboardQuickActions } from "./DashboardQuickActions";
@@ -42,11 +35,44 @@ function useDayPeriod(): DayPeriod {
 
 type Signal = { key: string; value: number; label: string };
 
+const tileClass = "flex min-h-[5.5rem] min-w-0 flex-col justify-between gap-2 rounded-[var(--radius-panel)] border bg-bg-1 p-4";
+
+function SignalTile({ signal }: { signal: Signal }) {
+  const warn = signal.key === "attention" && signal.value > 0;
+  const body = (
+    <>
+      <span className={cn("text-body-sm", warn ? "font-medium text-warning" : "text-fg-muted")}>{signal.label}</span>
+      <span className="text-h2 tabular-nums text-fg">{signal.value}</span>
+    </>
+  );
+  if (warn) {
+    return (
+      <a
+        href="#command-attention"
+        data-testid={`dash-signal-${signal.key}`}
+        className={cn(
+          tileClass,
+          "border-[color-mix(in_srgb,var(--color-warning)_40%,var(--color-border))] no-underline transition-colors duration-[var(--duration-fast)] hover:bg-warning-subtle",
+          "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+        )}
+      >
+        {body}
+      </a>
+    );
+  }
+  return (
+    <div data-testid={`dash-signal-${signal.key}`} className={cn(tileClass, "border-border")}>
+      {body}
+    </div>
+  );
+}
+
 /**
- * Daily command hero — greeting, signals, pipeline balance, Quick Actions.
+ * Daily overview — greeting, today's signals, pipeline balance, Quick Actions.
  */
 export function DashboardCommandHero({
   displayName,
+  workspaceName,
   roleKey,
   features,
   attentionCount = 0,
@@ -61,6 +87,7 @@ export function DashboardCommandHero({
   secondaryAction,
 }: {
   displayName?: string | null;
+  workspaceName?: string | null;
   roleKey?: string;
   features?: string[];
   attentionCount?: number;
@@ -74,9 +101,7 @@ export function DashboardCommandHero({
   chart?: BusinessChart | null;
   secondaryAction?: ReactNode;
 }) {
-  const { resolved } = useTheme();
   const period = useDayPeriod();
-  const surface: HeroSurface = heroSurface(resolved, period);
   const greeting = greetingForPeriod(period);
   const rawName = givenName(displayName);
   // Never greet with email locals or QA technical identifiers.
@@ -89,7 +114,11 @@ export function DashboardCommandHero({
   const shortName = looksTechnical ? "" : rawName;
   const featureList = features ?? [];
   const isQuiet = attentionCount === 0;
-  const statusLine = isQuiet ? he.commandQuiet : he.commandHeaderAttention(attentionCount);
+  const statusLine = activationMode
+    ? he.dashboardFirstTimeWelcome
+    : isQuiet
+      ? he.commandQuiet
+      : he.commandHeaderAttention(attentionCount);
   const showBalance = Boolean(showQuotes && summary);
 
   const signals: Signal[] = [];
@@ -108,78 +137,64 @@ export function DashboardCommandHero({
 
   return (
     <header
-      className={`ops-command-hero is-v2 is-v3 is-dense is-composed is-compact-cc is-dash12-hero ss-ops-enter ss-ops-enter-1${activationMode ? " is-activation" : ""}${isQuiet ? " is-quiet" : ""}${showBalance ? " has-balance" : ""}`}
-      data-theme-tone={resolved}
+      className="flex min-w-0 flex-col gap-5"
+      data-testid="dash-hero"
       data-time-period={period}
-      data-hero-surface={surface}
+      data-balance={showBalance ? "true" : "false"}
     >
-      <div className="ops-command-hero-glow" aria-hidden />
-
-      <div className="ops-command-hero-compose">
-        {/* Lead column: greeting + signals stay together; balance is the sibling grid cell. */}
-        <div className="ops-command-hero-lead min-w-0">
-          <div className="ops-command-hero-identity min-w-0">
-            <h1 className="ops-command-hero-hello">
-              <span className="ops-command-hero-greeting">{greeting}</span>
-              {shortName ? (
-                <>
-                  <span className="ops-command-hero-hello-sep" aria-hidden>
-                    ,{"\u00A0"}
-                  </span>
-                  <bdi className="ops-command-hero-name">{shortName}</bdi>
-                </>
-              ) : null}
-            </h1>
-            <p className="ops-command-hero-date">{formatOpsDateHeader()}</p>
-          </div>
-
-          <div className="ops-command-hero-body is-signals">
-            {activationMode || isQuiet ? (
-              <p className="ops-command-hero-state is-calm" role="status">
-                {statusLine}
-              </p>
-            ) : null}
-
-            {signalRow.length > 0 ? (
-              <p className="ops-command-hero-signals is-chips" aria-label={he.commandHeaderChipsAria}>
-                {signalRow.map((signal) => {
-                  const isAttention = signal.key === "attention";
-                  const warn = isAttention && signal.value > 0;
-                  const inner = (
-                    <span className="ops-command-hero-chip-inner">
-                      <span className="ops-command-hero-signal-value tabular-nums">{signal.value}</span>
-                      <span className="ops-command-hero-signal-label">{signal.label}</span>
-                    </span>
-                  );
-                  return (
-                    <span
-                      key={signal.key}
-                      className={`ops-command-hero-chip ops-command-hero-signal${warn ? " is-warn" : ""}`}
-                    >
-                      {warn ? (
-                        <a href="#command-attention" className="ops-command-hero-signal-link">
-                          {inner}
-                        </a>
-                      ) : (
-                        inner
-                      )}
-                    </span>
-                  );
-                })}
-              </p>
-            ) : null}
-          </div>
-        </div>
-
-        {showBalance && summary ? (
-          <DashboardCommandBalance summary={summary} chart={chart} />
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="text-body-sm text-fg-muted">
+          <span>{formatOpsDateHeader()}</span>
+          {workspaceName?.trim() ? (
+            <>
+              <span aria-hidden> · </span>
+              <bdi className="font-medium text-fg">{workspaceName.trim()}</bdi>
+            </>
+          ) : null}
+        </p>
+        <h1 className="text-h1 text-fg" data-testid="dash-greeting">
+          <span>{greeting}</span>
+          {shortName ? (
+            <>
+              <span aria-hidden>,{"\u00A0"}</span>
+              <bdi>{shortName}</bdi>
+            </>
+          ) : null}
+        </h1>
+        {activationMode || isQuiet ? (
+          <p className="max-w-2xl text-body text-fg-muted" role="status">
+            {statusLine}
+          </p>
         ) : null}
       </div>
 
+      <div
+        className={cn("grid min-w-0 gap-3", showBalance && "@4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]")}
+        data-testid="dash-overview"
+      >
+        {signalRow.length > 0 ? (
+          <ul
+            className={cn(
+              "grid min-w-0 gap-3",
+              signalRow.length === 3 ? "grid-cols-3" : signalRow.length === 2 ? "grid-cols-2" : "grid-cols-1",
+            )}
+            aria-label={he.commandHeaderChipsAria}
+            data-testid="dash-signals"
+          >
+            {signalRow.map((signal) => (
+              <li key={signal.key} className="flex min-w-0 flex-col [&>*]:flex-1">
+                <SignalTile signal={signal} />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {showBalance && summary ? <DashboardCommandBalance summary={summary} chart={chart} /> : null}
+      </div>
+
       {showCreate || secondaryAction ? (
-        <div className="ops-command-hero-actions-bar ss-ops-enter ss-ops-enter-2">
+        <div className="flex min-w-0 flex-col gap-3 @3xl:flex-row @3xl:flex-wrap @3xl:items-center">
           <DashboardQuickActions roleKey={roleKey} features={featureList} showCreate={showCreate} />
-          {secondaryAction ? <div className="ops-command-hero-secondary">{secondaryAction}</div> : null}
+          {secondaryAction ? <div className="flex flex-wrap gap-2">{secondaryAction}</div> : null}
         </div>
       ) : null}
     </header>

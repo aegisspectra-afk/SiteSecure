@@ -38,6 +38,18 @@ def _svc(s) -> dict[str, str]:
     return {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}
 
 
+def _set_plan(s, workspace_id: str, plan_key: str = "business") -> None:
+    """C1 §8: Free lacks field.dispatch / jobs.checklist / unlimited quotes — live demos need Business+."""
+    res = httpx.patch(
+        f"{s.supabase_url}/rest/v1/subscriptions",
+        headers=_svc(s),
+        params={"workspace_id": f"eq.{workspace_id}"},
+        json={"plan_key": plan_key, "status": "active"},
+        timeout=30,
+    )
+    assert res.status_code in {200, 204}, res.text
+
+
 def _owner_workspace(s, api: TestClient, label: str) -> tuple[str, str]:
     marker = uuid.uuid4().hex[:10]
     email, password = f"ss.d1.{label}.{marker}@sitesecure.test", f"D1-{marker}-9x"

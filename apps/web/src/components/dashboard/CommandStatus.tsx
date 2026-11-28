@@ -1,10 +1,12 @@
 import type { AttentionGroup, DashboardItem } from "@site-secure/api-client";
 import { Link } from "@tanstack/react-router";
+import { CheckCircle2 } from "lucide-react";
 import { useState } from "react";
 import { he } from "../../i18n/he";
 import { ATTENTION_DISPLAY_LIMIT, attentionEntityCount, attentionQueueLimited } from "../../lib/attention-queue";
 import { AttentionList } from "./AttentionList";
 import { DashboardCreateProjectDialog } from "./DashboardCreateProjectDialog";
+import { DashPanel, DashPanelHeader, dashLinkClass } from "./dash-ui";
 
 export function CommandStatus({
   attention = [],
@@ -27,37 +29,37 @@ export function CommandStatus({
 
   if (!count) {
     return (
-      <section
-        id="command-attention"
-        className="ops-attention-calm"
-        aria-labelledby="command-heading"
-      >
-        <h2 id="command-heading" className="ops-attention-calm-title">
-          {he.commandTitle}
-        </h2>
-        <p className="ops-attention-calm-body" role="status">
-          {he.commandQuietBody}
-        </p>
-      </section>
+      <DashPanel id="command-attention" aria-labelledby="command-heading" data-testid="dash-attention" data-state="calm">
+        <div className="flex items-start gap-3">
+          <span className="mt-0.5 flex size-10 shrink-0 items-center justify-center rounded-full bg-success-subtle text-success">
+            <CheckCircle2 className="size-5" strokeWidth={1.75} aria-hidden />
+          </span>
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <h2 id="command-heading" className="text-h4 text-fg">
+              {he.commandTitle}
+            </h2>
+            <p className="text-body-sm text-fg-muted" role="status">
+              {he.commandQuietBody}
+            </p>
+          </div>
+        </div>
+      </DashPanel>
     );
   }
 
   return (
-    <section
-      id="command-attention"
-      className="ops-attention-card is-hero is-active"
-      aria-labelledby="command-heading"
-    >
-      <div className="ops-attention-head">
-        <h2 id="command-heading" className="ops-section-title is-hero">
-          {he.dashCommandQueueCount(count)}
-        </h2>
-        {hasMore ? (
-          <Link to={viewAllTo} className="ops-section-link" data-testid="attention-view-all">
-            {he.attentionShowAll}
-          </Link>
-        ) : null}
-      </div>
+    <DashPanel id="command-attention" aria-labelledby="command-heading" data-testid="dash-attention" data-state="active">
+      <DashPanelHeader
+        title={he.dashCommandQueueCount(count)}
+        titleId="command-heading"
+        action={
+          hasMore ? (
+            <Link to={viewAllTo} className={dashLinkClass} data-testid="attention-view-all">
+              {he.attentionShowAll}
+            </Link>
+          ) : null
+        }
+      />
       <AttentionList
         groups={attention}
         framed={false}
@@ -74,6 +76,6 @@ export function CommandStatus({
           onClose={() => setProjectItem(null)}
         />
       ) : null}
-    </section>
+    </DashPanel>
   );
 }

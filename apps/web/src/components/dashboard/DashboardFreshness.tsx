@@ -1,3 +1,4 @@
+import { Clock } from "lucide-react";
 import { he } from "../../i18n/he";
 
 const STALE_MS = 15 * 60 * 1000;
@@ -15,7 +16,8 @@ export function DashboardFreshness({
   const age = now - date.getTime();
   if (age < STALE_MS) return null;
   return (
-    <p className="text-xs text-warning" role="status">
+    <p className="flex items-center gap-2 text-body-sm text-warning" role="status">
+      <Clock className="size-4 shrink-0" strokeWidth={1.75} aria-hidden />
       {he.dashboardFreshnessStale}
     </p>
   );

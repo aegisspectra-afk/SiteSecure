@@ -1,11 +1,11 @@
-import { Eye, EyeOff } from "lucide-react";
+import { CircleAlert, Eye, EyeOff } from "lucide-react";
 import { useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { cn } from "./cn";
 
 export type FieldAppearance = "default" | "comfortable";
 
 const fieldClass =
-  "min-h-11 w-full rounded-[var(--radius-control)] border border-border bg-bg px-3 py-2 text-sm text-fg placeholder:text-fg-subtle transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:bg-bg-subtle disabled:text-fg-muted";
+  "min-h-[var(--tap-target)] w-full rounded-[var(--radius-control)] border border-border bg-bg px-3 py-2 text-body text-fg placeholder:text-fg-subtle transition-[border-color,box-shadow] duration-[var(--duration-fast)] ease-standard hover:border-[color-mix(in_srgb,var(--color-fg)_24%,var(--color-border))] focus-visible:border-focus focus-visible:outline-none focus-visible:shadow-[var(--focus-ring)] disabled:cursor-not-allowed disabled:bg-bg-subtle disabled:text-fg-muted disabled:hover:border-border aria-[invalid=true]:border-danger";
 
 const comfortableFieldClass =
   "ss-field-comfortable min-h-[var(--premium-control-height)] rounded-[var(--radius-comfortable)] border-border bg-bg-2 px-4 text-base font-medium tracking-[-0.01em] text-fg placeholder:text-fg-muted transition-[border-color,box-shadow] duration-[var(--motion-press)] [transition-timing-function:var(--ease-out-cubic)]";
@@ -36,10 +36,7 @@ export function FieldShell({
       <div className="flex items-baseline justify-between gap-4">
         <label
           htmlFor={id}
-          className={cn(
-            "text-[13px] font-medium leading-[1.3] text-fg",
-            comfortable && "text-[12.5px] font-semibold tracking-[0.01em] text-fg-muted",
-          )}
+          className={cn("text-label text-fg", comfortable && "font-semibold text-fg-muted")}
         >
           {label}
         </label>
@@ -47,13 +44,14 @@ export function FieldShell({
       </div>
       {children}
       {hint && !error ? (
-        <p id={hintId} className="text-xs text-fg-muted">
+        <p id={hintId} className="text-caption text-fg-muted">
           {hint}
         </p>
       ) : null}
       {error ? (
-        <p id={errorId} className="text-xs text-danger" role="alert">
-          {error}
+        <p id={errorId} className="flex items-start gap-1.5 text-caption text-danger" role="alert">
+          <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
+          <span>{error}</span>
         </p>
       ) : null}
     </div>

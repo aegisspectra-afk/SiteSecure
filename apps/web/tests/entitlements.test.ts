@@ -35,9 +35,18 @@ describe("catalog entitlements", () => {
     const freeOwner = seatUsage("free", ["owner"]);
     const office = freeOwner.find((row) => row.key === "seats_operator");
     const field = freeOwner.find((row) => row.key === "seats_field");
-    expect(office).toMatchObject({ current: 1, limit: 1, unlimited: false });
-    // seats_field 0 → unlimited flag in legacy meter; technicians gated by capability
-    expect(field).toMatchObject({ current: 0, limit: 0, unlimited: true });
+    expect(office).toMatchObject({ current: 1, limit: 1, unlimited: false, remaining: 0 });
+    expect(field).toMatchObject({
+      current: 0,
+      limit: 0,
+      unlimited: false,
+      remaining: 0,
+      capability_unavailable: true,
+    });
+    expect(seatLimitReached("free", "technician", ["owner"])).toBe(true);
+    expect(seatLimitReached("pro", "viewer", ["owner", "sales"], 2)).toBe(false);
+    expect(seatLimitReached("pro", "technician", ["owner"], 2)).toBe(true);
+    expect(seatLimitReached("business", "technician", ["owner", "sales"], 1)).toBe(false);
     expect(seatLimitReached("enterprise", "technician", ["owner", "technician"])).toBe(false);
   });
 

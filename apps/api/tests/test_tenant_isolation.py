@@ -287,10 +287,32 @@ def test_technician_cannot_invite(settings, two_tenants):
             "token_hash": "00" * 32,
         },
     )
-    assert rls.status_code in {401, 403}
+    # PostgREST may surface RLS / check denial as 400; write must not succeed.
+    assert rls.status_code in {400, 401, 403}, rls.text
+    assert rls.status_code not in {200, 201}
 
 
-def _new_workspace(token: str, name: str) -> str:
+def _set_plan(settings, workspace_id: str, plan_key: str = "business") -> None:
+    """C1: technician / field capabilities require Business+ (self-serve creates Free)."""
+    service_key = settings.supabase_service_role_key or ""
+    if not service_key or service_key.startswith("test-"):
+        pytest.skip("service role required to set plan")
+    with httpx.Client(timeout=30) as client:
+        res = client.patch(
+            f"{settings.supabase_url}/rest/v1/subscriptions",
+            headers={
+                "apikey": service_key,
+                "Authorization": f"Bearer {service_key}",
+                "Content-Type": "application/json",
+                "Prefer": "return=minimal",
+            },
+            params={"workspace_id": f"eq.{workspace_id}"},
+            json={"plan_key": plan_key, "status": "active"},
+        )
+    assert res.status_code in {200, 204}, res.text
+
+
+def _new_workspace(token: str, name: str, *, settings=None, plan_key: str | None = None) -> str:
     api = TestClient(app)
     res = api.post(
         "/api/v1/workspaces",
@@ -298,7 +320,10 @@ def _new_workspace(token: str, name: str) -> str:
         json={"name": name},
     )
     assert res.status_code == 200, res.text
-    return res.json()["id"]
+    workspace_id = res.json()["id"]
+    if plan_key and settings is not None:
+        _set_plan(settings, workspace_id, plan_key)
+    return workspace_id
 
 
 def test_owner_cannot_invite_founding_technician_role(settings, two_tenants):
@@ -314,7 +339,12 @@ def test_owner_cannot_invite_founding_technician_role(settings, two_tenants):
 
 def test_invite_defaults_to_technician(settings, two_tenants):
     api = TestClient(app)
-    workspace_id = _new_workspace(two_tenants["token_a"], f"Default Invite {uuid.uuid4().hex[:8]}")
+    workspace_id = _new_workspace(
+        two_tenants["token_a"],
+        f"Default Invite {uuid.uuid4().hex[:8]}",
+        settings=settings,
+        plan_key="business",
+    )
     res = api.post(
         f"/api/v1/workspaces/{workspace_id}/invitations",
         headers={"Authorization": f"Bearer {two_tenants['token_a']}"},
@@ -325,10 +355,13 @@ def test_invite_defaults_to_technician(settings, two_tenants):
 
 
 def test_solo_field_seat_limit_reached(settings, two_tenants):
+    """C1 Business: max_members=5 (owner + 4). 5th invite is PLAN_LIMIT_REACHED / 409."""
     api = TestClient(app)
     token = two_tenants["token_a"]
-    workspace_id = _new_workspace(token, f"Seat Limit {uuid.uuid4().hex[:8]}")
-    for index in range(3):
+    workspace_id = _new_workspace(
+        token, f"Seat Limit {uuid.uuid4().hex[:8]}", settings=settings, plan_key="business"
+    )
+    for index in range(4):
         res = api.post(
             f"/api/v1/workspaces/{workspace_id}/invitations",
             headers={"Authorization": f"Bearer {token}"},
@@ -340,15 +373,17 @@ def test_solo_field_seat_limit_reached(settings, two_tenants):
         headers={"Authorization": f"Bearer {token}"},
         json={"email": f"ss.limit.full.{uuid.uuid4().hex[:8]}@sitesecure.test", "role_key": "technician"},
     )
-    assert blocked.status_code == 403
+    assert blocked.status_code == 409, blocked.text
     assert blocked.json()["error"]["code"] == "PLAN_LIMIT_REACHED"
-    assert blocked.json()["error"]["details"]["limit_key"] == "seats_field"
+    assert blocked.json()["error"]["details"]["limit_key"] == "max_members"
 
 
 def test_duplicate_pending_invite_is_rejected(settings, two_tenants):
     api = TestClient(app)
     token = two_tenants["token_a"]
-    workspace_id = _new_workspace(token, f"Dup Invite {uuid.uuid4().hex[:8]}")
+    workspace_id = _new_workspace(
+        token, f"Dup Invite {uuid.uuid4().hex[:8]}", settings=settings, plan_key="business"
+    )
     email = f"ss.dup.{uuid.uuid4().hex[:8]}@sitesecure.test"
     first = api.post(
         f"/api/v1/workspaces/{workspace_id}/invitations",
@@ -413,11 +448,11 @@ def test_owner_usage_meters_are_catalog_seats(settings, two_tenants):
     )
     assert res.status_code == 200, res.text
     body = res.json()
-    assert body["plan_key"] == "solo"
+    assert body["plan_key"] == "free"
     assert body["active_members"] >= 1
     keys = {row["key"] for row in body["meters"]}
-    # Catalog meters: seat buckets + storage entitlement (see workspace_meters / test_limits).
-    assert keys == {"seats_operator", "seats_field", "storage_gb", "quota_quotes", "quota_clients"}
+    # Catalog meters: member cap, seat buckets, storage entitlement, and monthly/total quotas.
+    assert keys == {"max_members", "seats_operator", "seats_field", "storage_gb", "quota_quotes", "quota_clients"}
     office = next(row for row in body["meters"] if row["key"] == "seats_operator")
     assert office["current"] >= 1
     assert office["limit"] == 1

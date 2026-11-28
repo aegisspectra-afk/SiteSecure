@@ -8,10 +8,10 @@
     <meta name="robots" content="index, follow" />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#f1f5f9" />
-    <title>SITE SECURE — מהסיור באתר ועד תעודת המסירה</title>
+    <title>SITE SECURE — ניהול חברות התקנה ומערכות אבטחה</title>
     <meta
       name="description"
-      content="הצעת מחיר מקצועית ללקוח תוך 10 דקות מהסיור, עם חלופות, תמונות ואישור בוואטסאפ. מערכת בעברית לחברות התקנה ותחזוקה."
+      content="מערכת לניהול לקוחות, הצעות מחיר, פרויקטים, התקנות וקריאות שירות — לחברות התקנה, טכנאים ומערכות אבטחה בעברית."
     />
     <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
     <style>
@@ -72,11 +72,17 @@
       (function () {
         var KEY = "site-secure-theme";
         var BRAND_CANVAS = "#070b12";
+        var THEMED_AUTH_PATHS = ["/login", "/register", "/verify-email", "/forgot-password", "/reset-password", "/onboarding"];
+        var THEMED_AUTH_PREFIXES = ["/invite/", "/portal/invite/"];
         function isBrandDarkPath(pathname) {
           var path = String(pathname || "/").split("?")[0].split("#")[0];
           if (!path) path = "/";
           if (path.length > 1 && path.charAt(path.length - 1) === "/") path = path.slice(0, -1);
           if (path === "/") return false;
+          if (THEMED_AUTH_PATHS.indexOf(path) !== -1) return false;
+          for (var i = 0; i < THEMED_AUTH_PREFIXES.length; i++) {
+            if (path.indexOf(THEMED_AUTH_PREFIXES[i]) === 0) return false;
+          }
           if (path === "/app" || path.indexOf("/app/") === 0) return false;
           if (path === "/admin" || path.indexOf("/admin/") === 0) return false;
           if (path === "/dev" || path.indexOf("/dev/") === 0) return false;
@@ -112,36 +118,34 @@
     <div id="ss-marketing-paint" class="ss-marketing-paint" dir="rtl" lang="he">
       <p class="ss-marketing-paint-title"><bdi>SITE SECURE</bdi></p>
       <div class="ss-marketing-paint-copy">
-        <h1>מהסיור באתר ועד תעודת המסירה, הכל במקום אחד ובעברית.</h1>
-        <p>הצעת מחיר מקצועית ללקוח תוך 10 דקות מהסיור, עם חלופות, תמונות ואישור בוואטסאפ.</p>
-        <h2>איך זה עובד</h2>
+        <h1>מנהל את העסק. לא את הבלאגן.</h1>
+        <p>כל הלקוחות, הצעות המחיר, ההתקנות וקריאות השירות שלך — במערכת אחת שנבנתה לעסקי מערכות אבטחה ותקשורת.</p>
+        <h2>מפנייה ועד מסירה</h2>
         <ol>
-          <li>סיור — תיעוד באתר ואשף CCTV.</li>
-          <li>הצעה — חלופות, תמחור ושליחה בוואטסאפ.</li>
-          <li>אישור — בחירת חלופה והמשך לפרויקט.</li>
-          <li>התקנה — עבודה בשטח עם צ׳קליסט וחתימה.</li>
-          <li>מסירה — תעודה ותיק אתר.</li>
-          <li>שירות — אחריות ותחזוקה.</li>
+          <li>מקבלים פנייה — ליד חדש, לקוח או בקשת שירות.</li>
+          <li>פותחים תיק עבודה — לקוח, אתר ואנשי קשר.</li>
+          <li>מתכננים ומציעים — ציוד, אפשרויות והצעת מחיר.</li>
+          <li>מבצעים בשטח — שיבוץ, צ׳קליסט ותיעוד.</li>
+          <li>מוסרים וממשיכים — מסמך מסירה, אחריות ושירות.</li>
         </ol>
         <h2>יכולות מרכזיות</h2>
         <ul>
-          <li>לידים וניהול לקוחות</li>
-          <li>הצעות מחיר ואשף CCTV</li>
-          <li>פרויקטים, התקנות וקריאות שירות</li>
-          <li>ניהול טכנאים, צ׳קליסט וחתימה</li>
-          <li>תיק אתר ומסמכים</li>
+          <li>לקוחות ואתרים</li>
+          <li>הצעות מחיר מקצועיות</li>
+          <li>עבודות והתקנות</li>
+          <li>ניהול טכנאים בשטח</li>
+          <li>שירות ואחריות</li>
         </ul>
         <h2>למי זה מתאים</h2>
         <ul>
           <li>טכנאים עצמאיים</li>
-          <li>חברות התקנה קטנות</li>
-          <li>חברות אבטחה והתקנה</li>
-          <li>ארגונים גדולים</li>
+          <li>חברות התקנות</li>
+          <li>חברות עם צוות טכנאים</li>
         </ul>
-        <h2>תמחור שקוף</h2>
-        <p>ארבעה מסלולים. מתחילים בחינם ומשדרגים כשצריך.</p>
+        <h2>תמחור</h2>
+        <p>תמחור ברור. מתחילים בחינם ומתקדמים רק כשהעסק צריך יותר.</p>
         <h2>שאלות נפוצות</h2>
-        <p>כל חברה רואה רק את הנתונים שלה. הרשאות לפי תפקיד. היום עובדים מהדפדפן בטלפון; אפליקציה ייעודית בדרך.</p>
+        <p>כל חברה רואה רק את הנתונים שלה. הרשאות לפי תפקיד. אפשר לעבוד מהדפדפן בנייד.</p>
       </div>
     </div>
     <div id="root"></div>

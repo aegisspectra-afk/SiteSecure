@@ -44,7 +44,7 @@ export function ProductTour() {
     <div className="mkt-tour" aria-labelledby={`${baseId}-title`} tabIndex={0}>
       <div className="mkt-tour-head">
         <div>
-          <p className="mkt-kicker">סיור מוצר מודרך</p>
+          <p className="mkt-kicker">היכרות עם המערכת</p>
           <h3 id={`${baseId}-title`} className="m-0 text-xl font-semibold">
             שלב {step + 1} מתוך {total}: {mod.title}
           </h3>
@@ -56,7 +56,7 @@ export function ProductTour() {
         <span style={{ width: `${((step + 1) / total) * 100}%` }} />
       </div>
 
-      <ol className="mkt-tour-steps" aria-label="שלבי הסיור">
+      <ol className="mkt-tour-steps" aria-label="שלבי ההיכרות">
         {EXPLORER_MODULES.map((m, i) => (
           <li key={m.key}>
             <button

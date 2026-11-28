@@ -339,7 +339,7 @@ export function SiteTopologyPanel({
                     height={NODE_H}
                     rx={8}
                     fill="var(--color-bg)"
-                    stroke={selected ? "var(--color-accent, #2563eb)" : "var(--color-border)"}
+                    stroke={selected ? "var(--color-accent, #4d9adc)" : "var(--color-border)"}
                     strokeWidth={selected ? 2.5 : 1.25}
                   />
                   <text

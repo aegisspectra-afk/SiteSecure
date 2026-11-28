@@ -1,10 +1,22 @@
 import type { HTMLAttributes, ReactNode, TableHTMLAttributes, TdHTMLAttributes, ThHTMLAttributes } from "react";
 import { cn } from "./cn";
 
-export function Table({ className, ...props }: TableHTMLAttributes<HTMLTableElement>) {
+export function Table({
+  className,
+  stickyHeader = false,
+  ...props
+}: TableHTMLAttributes<HTMLTableElement> & {
+  /** Keeps column labels visible while the wrapper scrolls (give the wrapper a max-height). */
+  stickyHeader?: boolean;
+}) {
   return (
-    <div className="overflow-x-auto rounded-[var(--radius-panel)] border border-border">
-      <table className={cn("w-full border-collapse text-[13px] leading-[1.4]", className)} {...props} />
+    <div
+      className={cn(
+        "overflow-x-auto overscroll-x-contain rounded-[var(--radius-panel)] border border-border [-webkit-overflow-scrolling:touch]",
+        stickyHeader && "overflow-y-auto [&_thead_th]:sticky [&_thead_th]:top-0 [&_thead_th]:z-[1] [&_thead_th]:bg-bg-subtle",
+      )}
+    >
+      <table className={cn("w-full border-collapse text-body-sm", className)} {...props} />
     </div>
   );
 }
@@ -20,10 +32,19 @@ export function TBody({ children }: { children: ReactNode }) {
 export function TR({
   children,
   className,
+  interactive = false,
   ...props
-}: HTMLAttributes<HTMLTableRowElement>) {
+}: HTMLAttributes<HTMLTableRowElement> & { interactive?: boolean }) {
   return (
-    <tr className={cn("h-10 border-t border-border", className)} {...props}>
+    <tr
+      className={cn(
+        "h-10 border-t border-border",
+        interactive &&
+          "cursor-pointer transition-colors duration-[var(--duration-fast)] hover:bg-bg-subtle focus-within:bg-bg-subtle",
+        className,
+      )}
+      {...props}
+    >
       {children}
     </tr>
   );
@@ -31,7 +52,7 @@ export function TR({
 
 export function TH({ children, className, ...props }: ThHTMLAttributes<HTMLTableCellElement>) {
   return (
-    <th className={cn("px-3 py-2 font-medium", className)} {...props}>
+    <th className={cn("whitespace-nowrap px-3 py-2 text-start text-label", className)} {...props}>
       {children}
     </th>
   );

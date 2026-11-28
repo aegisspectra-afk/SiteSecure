@@ -32,7 +32,7 @@ export function AuthLaunchScreen({
 
   return (
     <div
-      className={cn("auth-root auth-shell auth-launch", className)}
+      className={cn("auth-root auth-launch auth-adaptive", className)}
       role="status"
       aria-live="polite"
       dir="ltr"
@@ -51,13 +51,13 @@ export function AuthLaunchScreen({
         <div className="auth-launch-copy is-visible" dir="rtl">
           {showReady ? (
             <>
-              <p className="text-base font-semibold text-fg">{he.authLaunchReady}</p>
-              {workspaceName ? <p className="mt-1 text-sm text-fg-muted">{workspaceName}</p> : null}
+              <p className="text-h4 text-fg">{he.authLaunchReady}</p>
+              {workspaceName ? <p className="mt-1 text-body text-fg-muted">{workspaceName}</p> : null}
             </>
           ) : (
             <>
-              <p className="ltr-meta text-sm font-semibold tracking-[0.22em] text-fg">{he.brand}</p>
-              <p className="public-mono mt-2 text-[11px] tracking-[0.16em] text-fg-muted">{he.authPlatformLabel}</p>
+              <p className="ltr-meta text-label font-semibold tracking-[0.2em] text-fg">{he.brand}</p>
+              <p className="mt-1 text-caption text-fg-muted">{he.authPlatformLabel}</p>
             </>
           )}
         </div>

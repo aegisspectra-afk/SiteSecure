@@ -4,6 +4,8 @@ import { Link } from "@tanstack/react-router";
 import { ChevronLeft, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { he } from "../../i18n/he";
+import type { PlanQuotaNotice } from "../../lib/plan-quota";
+import { PlanQuotaAlert } from "../billing/PlanQuotaAlert";
 import {
   activeFilterCount,
   customerInitials,
@@ -477,6 +479,8 @@ export function CustomerCreateForm({
   open,
   pending,
   error,
+  quotaNotice,
+  workspaceId,
   name,
   email,
   phone,
@@ -488,6 +492,8 @@ export function CustomerCreateForm({
   open: boolean;
   pending: boolean;
   error: string | null;
+  quotaNotice?: PlanQuotaNotice | null;
+  workspaceId?: string | null;
   name: string;
   email: string;
   phone: string;
@@ -504,7 +510,12 @@ export function CustomerCreateForm({
         <Input id="customer-email" label={he.email} value={email} onChange={(ev) => onEmail(ev.target.value)} />
         <Input id="customer-phone" label={he.phone} value={phone} onChange={(ev) => onPhone(ev.target.value)} />
       </div>
-      {error ? <p className="mt-3 text-sm text-danger">{error}</p> : null}
+      <PlanQuotaAlert
+        notice={quotaNotice}
+        fallbackError={error}
+        workspaceId={workspaceId}
+        className="mt-3"
+      />
       <div className="mt-4 flex justify-end">
         <Button type="submit" loading={pending} disabled={!name.trim() || pending}>
           {he.save}

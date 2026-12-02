@@ -137,6 +137,7 @@ def project_equipment(row: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": row.get("id"),
         "site_id": row.get("site_id"),
+        "system_id": row.get("system_id"),
         "name": row.get("name") or "",
         "category": row.get("category") or "",
         "manufacturer": row.get("manufacturer"),
@@ -144,6 +145,31 @@ def project_equipment(row: dict[str, Any]) -> dict[str, Any]:
         "serial": row.get("serial"),
         "installed_at": row.get("installed_at"),
         "status": row.get("status") or "",
+    }
+
+
+# Customer-facing system type labels stay Hebrew on the client; API returns stable keys.
+PORTAL_SYSTEM_TYPES = frozenset({"alarm", "cctv", "access", "network", "intercom", "other"})
+
+
+def project_system(row: dict[str, Any]) -> dict[str, Any]:
+    """Safe installed-system projection — never include panel_id / metadata / credentials."""
+    status = str(row.get("status") or "")
+    if status in {"planned", "decommissioned"}:
+        # Planned/decommissioned stay internal unless already active/inactive for customer view.
+        if status == "planned":
+            return {}
+    system_type = str(row.get("type") or "other")
+    if system_type not in PORTAL_SYSTEM_TYPES:
+        system_type = "other"
+    return {
+        "id": row.get("id"),
+        "site_id": row.get("site_id"),
+        "name": row.get("name") or "",
+        "type": system_type,
+        "status": status or "",
+        "manufacturer": row.get("manufacturer"),
+        "model": row.get("model"),
     }
 
 
@@ -170,11 +196,16 @@ def project_quote(row: dict[str, Any]) -> dict[str, Any]:
     item = {
         "id": row.get("id"),
         "number": row.get("number") or "",
+        "title": row.get("title") or "",
         "status": status,
         "total_gross": row.get("total_gross"),
         "sent_at": row.get("sent_at"),
         "valid_until": row.get("valid_until"),
+        "approved_at": row.get("approved_at"),
+        "approved_name": row.get("approved_name"),
+        "rejected_at": row.get("rejected_at"),
         "can_open": portal_quote_openable(row),
+        "is_signed": status == "approved" and bool(row.get("approved_name") or row.get("approved_at")),
     }
     return item
 

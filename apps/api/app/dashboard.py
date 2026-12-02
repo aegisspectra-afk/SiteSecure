@@ -299,12 +299,14 @@ def build_dashboard(
         "generated_at": now.isoformat(),
         "attention": attention,
         "today": {"label_he": "היום", "items": today_items[:TODAY_CAP]},
+        # Field technicians + office ops/observe can see assigned jobs that still lack a date.
+        # Sales never gets job surfaces on the office home.
         "unscheduled": (
             {
                 "label_he": "ללא מועד",
                 "items": _unscheduled_jobs(visible_jobs, names, can_jobs_start=can_jobs_start)[:TODAY_CAP],
             }
-            if variant == "today"
+            if variant in {"today", "ops", "observe"}
             else None
         ),
         "activity": _activity(events, visible_jobs, names, variant)[:ACTIVITY_CAP],

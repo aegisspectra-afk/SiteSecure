@@ -213,11 +213,11 @@ function RegisterPage() {
           }
           setLaunching(true);
           try {
-            await api.patchMe({ full_name: fullName, locale: "he" });
-          } catch {
-            // Profile is completed on /onboarding. Never create a workspace here.
-          }
-          try {
+            try {
+              await api.patchMe({ full_name: fullName, locale: "he" });
+            } catch {
+              // Soft: /onboarding collects full_name again. Never create a workspace here.
+            }
             const hydrated = await refresh();
             const dest = landingPathForSession(hydrated ?? null, next);
             await navigate({ to: dest });

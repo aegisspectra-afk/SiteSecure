@@ -271,16 +271,34 @@ export function QuoteDocument({
 
       <section className="quote-doc-lines">
         <h2 className="quote-doc-section-heading">{he.quoteDocLinesHeading}</h2>
-        <table className="quote-doc-table">
+        <table className={`quote-doc-table${isPublic ? " quote-doc-table--desktop" : ""}`}>
           <thead>
             <tr>
-              <th className="quote-doc-col-num">#</th>
-              {showSku ? <th className="quote-doc-col-sku">{he.quoteProductSku}</th> : null}
-              <th>{he.quoteItemDescription}</th>
-              <th>{he.quoteQty}</th>
-              <th>{he.quoteUnitPrice}</th>
-              {showLineDiscount ? <th>{he.quoteDiscount}</th> : null}
-              <th>{he.quoteDocColLineTotal}</th>
+              <th className="quote-doc-col-num" scope="col">
+                #
+              </th>
+              {showSku ? (
+                <th className="quote-doc-col-sku" scope="col">
+                  {he.quoteProductSku}
+                </th>
+              ) : null}
+              <th className="quote-doc-col-desc" scope="col">
+                {he.quoteItemDescription}
+              </th>
+              <th className="quote-doc-col-qty" scope="col">
+                {he.quoteQty}
+              </th>
+              <th className="quote-doc-col-unit" scope="col">
+                {he.quoteUnitPrice}
+              </th>
+              {showLineDiscount ? (
+                <th className="quote-doc-col-discount" scope="col">
+                  {he.quoteDiscount}
+                </th>
+              ) : null}
+              <th className="quote-doc-col-total" scope="col">
+                {he.quoteDocColLineTotal}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -315,6 +333,34 @@ export function QuoteDocument({
             })}
           </tbody>
         </table>
+        {isPublic ? (
+          <ul className="quote-doc-line-cards" aria-label={he.quoteDocLinesHeading}>
+            {lines.map((row) => {
+              if (row.kind === "section") {
+                return (
+                  <li key={`card-sec-${row.id}`} className="quote-doc-line-card is-section">
+                    <span className="quote-doc-section-accent" aria-hidden />
+                    <span className="quote-doc-line-card-title">{row.name}</span>
+                    {row.discount > 0 ? (
+                      <span className="quote-doc-section-discount">
+                        {he.quoteDocSectionDiscountInline(formatMoney(-row.discount, currency))}
+                      </span>
+                    ) : null}
+                  </li>
+                );
+              }
+              return (
+                <LineCard
+                  key={`card-${row.item.id}`}
+                  item={row.item}
+                  currency={currency}
+                  index={row.index}
+                  showDiscount={showLineDiscount}
+                />
+              );
+            })}
+          </ul>
+        ) : null}
       </section>
 
       <section className="quote-doc-totals" aria-label={he.quoteTotalDue}>
@@ -497,9 +543,19 @@ function LineRow({
   const thumb = showThumb && !isNote ? lineThumbUrl(item) : null;
   return (
     <tr className={item.is_optional && !isNote ? "quote-doc-line-row is-optional" : "quote-doc-line-row"}>
-      <td className="quote-doc-col-num ltr-meta">{isNote ? "—" : index}</td>
-      {showSku ? <td className="quote-doc-col-sku ltr-meta">{isNote ? "" : sku || "—"}</td> : null}
-      <td>
+      <td className="quote-doc-col-num">
+        <span className="ltr-meta" dir="ltr">
+          {isNote ? "—" : index}
+        </span>
+      </td>
+      {showSku ? (
+        <td className="quote-doc-col-sku">
+          <span className="ltr-meta" dir="ltr">
+            {isNote ? "" : sku || "—"}
+          </span>
+        </td>
+      ) : null}
+      <td className="quote-doc-col-desc">
         <div className="quote-doc-line-desc">
           {thumb ? <img className="quote-doc-line-thumb" src={thumb} alt="" loading="lazy" /> : null}
           <span>{primary}</span>
@@ -510,14 +566,78 @@ function LineRow({
           ) : null}
         </div>
       </td>
-      <td className="ltr-meta">{isNote ? "" : item.qty}</td>
-      <td className="ltr-meta">{isNote ? "" : moneyOrIncluded(item.unit_price, currency)}</td>
+      <td className="quote-doc-col-qty">
+        <span className="ltr-meta" dir="ltr">
+          {isNote ? "" : item.qty}
+        </span>
+      </td>
+      <td className="quote-doc-col-unit">
+        <span className="ltr-meta" dir="ltr">
+          {isNote ? "" : moneyOrIncluded(item.unit_price, currency)}
+        </span>
+      </td>
       {showDiscount ? (
-        <td className="ltr-meta">
-          {isNote || !Number(item.discount || 0) ? "" : formatLineDiscount(item, currency)}
+        <td className="quote-doc-col-discount">
+          <span className="ltr-meta" dir="ltr">
+            {isNote || !Number(item.discount || 0) ? "" : formatLineDiscount(item, currency)}
+          </span>
         </td>
       ) : null}
-      <td className="ltr-meta">{isNote ? "" : moneyOrIncluded(item.line_net, currency)}</td>
+      <td className="quote-doc-col-total">
+        <span className="ltr-meta" dir="ltr">
+          {isNote ? "" : moneyOrIncluded(item.line_net, currency)}
+        </span>
+      </td>
     </tr>
+  );
+}
+
+/** Mobile-only stacked line card for public quote (table stays for ≥768 / print). */
+function LineCard({
+  item,
+  currency,
+  index,
+  showDiscount,
+}: {
+  item: PublicQuote["items"][number];
+  currency: string;
+  index: number | null;
+  showDiscount: boolean;
+}) {
+  const isNote = item.item_type === "note";
+  const primary = item.description || item.name || (isNote ? he.quoteAddNote : "—");
+  const thumb = !isNote ? lineThumbUrl(item) : null;
+  const discount =
+    !isNote && showDiscount && Number(item.discount || 0) > 0
+      ? formatLineDiscount(item, currency)
+      : null;
+  return (
+    <li
+      className={
+        item.is_optional && !isNote ? "quote-doc-line-card is-optional" : "quote-doc-line-card"
+      }
+    >
+      <div className="quote-doc-line-card-main">
+        {thumb ? <img className="quote-doc-line-thumb" src={thumb} alt="" loading="lazy" /> : null}
+        <div className="quote-doc-line-card-copy">
+          <p className="quote-doc-line-card-title">
+            {!isNote && index != null ? <span className="quote-doc-line-card-index ltr-meta">{index}. </span> : null}
+            {primary}
+          </p>
+          {item.is_optional && !isNote ? (
+            <span className="quote-doc-optional-badge">{he.quoteDocOptionalNotIncluded}</span>
+          ) : null}
+          {!isNote ? (
+            <p className="quote-doc-line-card-meta ltr-meta">
+              {item.qty} × {moneyOrIncluded(item.unit_price, currency)}
+              {discount ? ` · ${he.quoteDiscount} ${discount}` : ""}
+            </p>
+          ) : null}
+        </div>
+      </div>
+      {!isNote ? (
+        <p className="quote-doc-line-card-total ltr-meta">{moneyOrIncluded(item.line_net, currency)}</p>
+      ) : null}
+    </li>
   );
 }

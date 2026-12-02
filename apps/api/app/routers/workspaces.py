@@ -47,6 +47,20 @@ _ALLOWED_ONBOARDING_STEPS = frozenset(
 )
 
 
+def _maybe_seed_starter_catalog(svc: ServiceClient, workspace_id: str, want_starter: bool) -> None:
+    """Idempotent opt-in starter catalog. No-op when the owner chose without catalog."""
+    if not want_starter:
+        return
+    starter = svc.rpc("seed_starter_catalog", {"p_workspace_id": str(workspace_id)})
+    if starter.status_code != 200:
+        raise ApiError(
+            503,
+            "API_UNAVAILABLE",
+            "לא ניתן לטעון את הקטלוג ההתחלתי כרגע",
+            details={"workspace_id": str(workspace_id)},
+        )
+
+
 def _normalize_intended_plan(raw: str | None) -> str | None:
     if raw is None:
         return None
@@ -69,6 +83,8 @@ class WorkspaceCreate(BaseModel):
     intended_plan_key: str | None = None
     intended_extra_seats: int | None = Field(default=None, ge=0, le=500)
     onboarding_metadata: dict[str, Any] | None = None
+    # Optional starter CCTV catalog (Q2). Default False: onboarding must opt in explicitly.
+    seed_starter_catalog: bool = False
 
 
 def _self_serve_rpc_plan_key(svc: ServiceClient, plan_key: str) -> str:
@@ -310,6 +326,14 @@ def create_workspace(
     if body.business_type:
         onboarding_meta["business_type"] = body.business_type
 
+    # Persist explicit catalog choice for resume / analytics. Default = without catalog.
+    meta_choice = str(onboarding_meta.get("catalog_choice") or "").strip()
+    if meta_choice not in {"with_catalog", "without_catalog"}:
+        onboarding_meta["catalog_choice"] = (
+            "with_catalog" if body.seed_starter_catalog else "without_catalog"
+        )
+    want_starter = body.seed_starter_catalog or onboarding_meta.get("catalog_choice") == "with_catalog"
+
     user_id = str(user.get("id") or "")
     use_v2 = bool(body.onboarding or idem_key or onboarding_meta)
 
@@ -326,6 +350,10 @@ def create_workspace(
         )
         if existing_idem.status_code == 200 and existing_idem.json():
             row = existing_idem.json()[0]
+            # Replay may predate a successful starter seed — re-apply if opted in (idempotent).
+            replay_meta = row.get("onboarding_metadata") if isinstance(row.get("onboarding_metadata"), dict) else {}
+            replay_want = want_starter or replay_meta.get("catalog_choice") == "with_catalog"
+            _maybe_seed_starter_catalog(svc, str(row["id"]), replay_want)
             svc.patch(
                 "profiles",
                 {"last_workspace_id": row["id"]},
@@ -369,6 +397,8 @@ def create_workspace(
                 **incomplete_ws,
                 **patch_payload,
             }
+            resume_want = want_starter or merged_meta.get("catalog_choice") == "with_catalog"
+            _maybe_seed_starter_catalog(svc, ws_id, resume_want)
             return _workspace_out(row)
 
     plan_key = default_plan_key()
@@ -460,6 +490,10 @@ def create_workspace(
                 "cause_details": exc.details,
             },
         ) from exc
+
+    # Optional starter catalog (SS-* sample products). Never auto-seed unless opted in.
+    _maybe_seed_starter_catalog(svc, str(workspace_id), want_starter)
+
     write_audit(
         client,
         str(workspace_id),

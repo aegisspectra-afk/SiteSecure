@@ -5,7 +5,12 @@ import { he } from "../../i18n/he";
 import { createPortalApiClient } from "../../lib/portal-api";
 import { setPortalToken } from "../../lib/portal-session";
 
+type LoginSearch = { phone?: string };
+
 export const Route = createFileRoute("/portal/login")({
+  validateSearch: (search: Record<string, unknown>): LoginSearch => ({
+    phone: typeof search.phone === "string" ? search.phone : undefined,
+  }),
   component: PortalLoginPage,
   head: () => ({
     meta: [{ name: "robots", content: "noindex,nofollow" }],
@@ -14,9 +19,10 @@ export const Route = createFileRoute("/portal/login")({
 
 function PortalLoginPage() {
   const navigate = useNavigate();
+  const { phone: phonePrefill } = Route.useSearch();
   const api = createPortalApiClient();
   const [step, setStep] = useState<"phone" | "code">("phone");
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(phonePrefill || "");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);

@@ -9,6 +9,7 @@ import {
   THEME_STORAGE_KEY,
   applyDocumentTheme,
   isBrandDarkPath,
+  isForcedLightPath,
   parseThemeMode,
   readThemeMode,
   resolveTheme,
@@ -71,6 +72,26 @@ describe("theme helpers", () => {
     expect(isBrandDarkPath("/app/dashboard")).toBe(false);
     expect(isBrandDarkPath("/admin")).toBe(false);
     expect(isBrandDarkPath("/dev/ui")).toBe(false);
+    expect(isForcedLightPath("/public/quotes/tok")).toBe(true);
+    expect(isForcedLightPath("/q/tok")).toBe(true);
+    expect(isBrandDarkPath("/public/quotes/tok")).toBe(false);
+    expect(isBrandDarkPath("/q/tok")).toBe(false);
+  });
+
+  it("keeps customer quote pages light even when office theme is dark", () => {
+    mockScheme(true);
+    window.history.replaceState({}, "", "/public/quotes/demo-token");
+    applyDocumentTheme("dark");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(document.documentElement.classList.contains("ss-brand-dark")).toBe(false);
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(document.documentElement.dataset.themeMode).toBe("dark");
+    expect(document.documentElement.style.colorScheme).toBe("light");
+
+    window.history.replaceState({}, "", "/q/demo-token");
+    applyDocumentTheme("system");
+    expect(document.documentElement.classList.contains("dark")).toBe(false);
+    expect(document.documentElement.style.colorScheme).toBe("light");
   });
 
   it("lets the homepage follow theme mode without ss-brand-dark", () => {
@@ -251,6 +272,8 @@ describe("theme boot", () => {
     expect(boot).toContain('classList.toggle("dark"');
     expect(boot).toContain("ss-brand-dark");
     expect(boot).toContain("isBrandDarkPath");
+    expect(boot).toContain("isForcedLightPath");
+    expect(boot).toContain("/public/quotes");
     expect(boot).toContain('var THEMED_AUTH_PREFIXES = ["/invite/", "/portal/invite/"]');
     expect(boot.indexOf("site-secure-theme")).toBeLessThan(boot.indexOf('src="/src/main.tsx"') === -1 ? boot.length : boot.indexOf('src="/src/main.tsx"'));
     expect(html).toContain('meta name="color-scheme"');

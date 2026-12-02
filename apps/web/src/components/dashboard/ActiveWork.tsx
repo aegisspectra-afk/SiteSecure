@@ -126,19 +126,29 @@ export function ActiveWork({
 
   if (!items.length && compactEmpty) {
     return (
-      <DashPanel aria-labelledby="active-work-heading" data-testid="dash-today" data-state="empty">
+      <DashPanel
+        id="dash-today-anchor"
+        aria-labelledby="active-work-heading"
+        data-testid="dash-today"
+        data-state="empty"
+      >
         <DashPanelHeader title={he.todayTitle} titleId="active-work-heading" action={viewToday} />
         <DashEmpty
           title={he.todayRestDay}
           body={he.todayEmptyWhy}
           action={
-            <Link
-              to="/app/projects"
-              search={{ quoteId: undefined, customerId: undefined, siteId: undefined }}
-              className={dashSecondaryActionClass}
-            >
-              {he.todayEmptyNextCta}
-            </Link>
+            <span className="flex flex-wrap gap-2">
+              <Link to="/app/today" className={dashSecondaryActionClass}>
+                {he.todayEmptyScheduleCta}
+              </Link>
+              <Link
+                to="/app/projects"
+                search={{ quoteId: undefined, customerId: undefined, siteId: undefined }}
+                className={dashSecondaryActionClass}
+              >
+                {he.todayEmptyNextCta}
+              </Link>
+            </span>
           }
         />
       </DashPanel>
@@ -146,7 +156,12 @@ export function ActiveWork({
   }
 
   return (
-    <DashPanel aria-labelledby="active-work-heading" data-testid="dash-today" data-state={items.length ? "list" : "empty"}>
+    <DashPanel
+      id="dash-today-anchor"
+      aria-labelledby="active-work-heading"
+      data-testid="dash-today"
+      data-state={items.length ? "list" : "empty"}
+    >
       <DashPanelHeader
         title={he.todayTitle}
         titleId="active-work-heading"
@@ -162,7 +177,7 @@ export function ActiveWork({
           ))}
         </ul>
       ) : (
-        <DashEmpty title={he.activeWorkEmpty} />
+        <DashEmpty title={he.todayRestDay} body={he.todayEmptyWhy} />
       )}
     </DashPanel>
   );

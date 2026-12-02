@@ -22,6 +22,7 @@ export function AuthChoice({
   children,
   ...props
 }: AuthChoiceProps) {
+  const multiLine = Boolean(hint);
   return (
     <button
       type="button"
@@ -29,7 +30,8 @@ export function AuthChoice({
       aria-checked={kind === "radio" ? selected : undefined}
       aria-pressed={kind === "toggle" ? selected : undefined}
       className={cn(
-        "flex min-h-[var(--tap-target)] items-center gap-3 rounded-[var(--radius-control)] border px-3.5 py-2.5 text-start text-body text-fg",
+        "flex min-h-[var(--tap-target)] gap-3 rounded-[var(--radius-control)] border px-3.5 text-start text-body text-fg",
+        multiLine ? "items-start py-3.5" : "items-center py-2.5",
         "transition-[border-color,background-color,box-shadow] duration-[var(--duration-fast)] ease-standard motion-reduce:transition-none",
         "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
         "disabled:cursor-not-allowed disabled:opacity-60",
@@ -41,12 +43,36 @@ export function AuthChoice({
       )}
       {...props}
     >
-      {leading}
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="font-medium">{children}</span>
-        {hint ? <span className="text-body-sm text-fg-muted">{hint}</span> : null}
+      {leading ? (
+        <span
+          className={cn(
+            "flex size-9 shrink-0 items-center justify-center rounded-[calc(var(--radius-control)-2px)]",
+            selected ? "bg-action/10 text-action" : "bg-bg-subtle text-fg-muted",
+            multiLine && "mt-0.5",
+          )}
+          aria-hidden
+        >
+          {leading}
+        </span>
+      ) : null}
+      <span className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="font-medium leading-snug">{children}</span>
+        {hint ? <span className="text-caption leading-relaxed text-fg-muted">{hint}</span> : null}
       </span>
-      <Check className={cn("size-4 shrink-0 text-action", !selected && "invisible")} aria-hidden />
+      {kind === "radio" ? (
+        <span
+          className={cn(
+            "flex size-5 shrink-0 items-center justify-center rounded-full border",
+            multiLine && "mt-0.5",
+            selected ? "border-action bg-action text-action-fg" : "border-border bg-bg",
+          )}
+          aria-hidden
+        >
+          {selected ? <Check className="size-3 stroke-[2.5]" /> : null}
+        </span>
+      ) : (
+        <Check className={cn("size-4 shrink-0 text-action", !selected && "invisible")} aria-hidden />
+      )}
     </button>
   );
 }

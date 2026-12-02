@@ -333,3 +333,118 @@ def test_create_workspace_seed_failure_surfaces_workspace_id(monkeypatch):
         assert err["details"]["workspace_id"] == ws_id
     finally:
         app.dependency_overrides.clear()
+
+
+def _mock_create_workspace_svc(ws_id: str, *, meta: dict | None = None):
+    row = {
+        "id": ws_id,
+        "name": "WS",
+        "status": "active",
+        "onboarding_metadata": meta or {},
+        "onboarding_completed_at": None,
+    }
+    svc = MagicMock()
+
+    def _rpc(name, payload=None):
+        if name == "create_workspace_v2":
+            return _Res(200, ws_id)
+        if name == "seed_starter_catalog":
+            return _Res(200, {"inserted": 15})
+        return _Res(404, None)
+
+    def _get(table, params=None):
+        if table == "workspace_memberships":
+            return _Res(200, [])
+        if table == "plans":
+            return _Res(200, [{"key": "free"}])
+        if table == "workspaces":
+            return _Res(200, [row])
+        return _Res(200, [])
+
+    svc.rpc.side_effect = _rpc
+    svc.get.side_effect = _get
+    svc.patch.return_value = _Res(200, [row])
+    return svc, row
+
+
+def test_create_workspace_does_not_seed_starter_catalog_by_default(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.deps import current_user, service_client, user_client
+    from app.main import app
+
+    ws_id = "cccccccc-cccc-cccc-cccc-cccccccccccc"
+    monkeypatch.setattr(
+        "app.routers.workspace_products.assert_solo_default_off_ready",
+        lambda *_a, **_k: frozenset({"fleet", "ssp"}),
+    )
+    monkeypatch.setattr(
+        "app.routers.workspace_products.seed_solo_default_product_overrides",
+        lambda *_a, **_k: None,
+    )
+    monkeypatch.setattr("app.routers.workspaces.write_audit", lambda *a, **k: None)
+
+    svc, _row = _mock_create_workspace_svc(ws_id, meta={"catalog_choice": "without_catalog"})
+    client = MagicMock()
+
+    app.dependency_overrides[current_user] = lambda: {"id": "u1", "email": "a@b.com"}
+    app.dependency_overrides[user_client] = lambda: client
+    app.dependency_overrides[service_client] = lambda: svc
+    api = TestClient(app)
+    try:
+        res = api.post(
+            "/api/v1/workspaces",
+            headers={"Authorization": "Bearer t"},
+            json={"name": "No Cat", "onboarding": True},
+        )
+        assert res.status_code == 200, res.text
+        starter_calls = [
+            c for c in svc.rpc.call_args_list if c.args and c.args[0] == "seed_starter_catalog"
+        ]
+        assert starter_calls == []
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_create_workspace_seeds_starter_catalog_when_opted_in(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.deps import current_user, service_client, user_client
+    from app.main import app
+
+    ws_id = "dddddddd-dddd-dddd-dddd-dddddddddddd"
+    monkeypatch.setattr(
+        "app.routers.workspace_products.assert_solo_default_off_ready",
+        lambda *_a, **_k: frozenset({"fleet", "ssp"}),
+    )
+    monkeypatch.setattr(
+        "app.routers.workspace_products.seed_solo_default_product_overrides",
+        lambda *_a, **_k: None,
+    )
+    monkeypatch.setattr("app.routers.workspaces.write_audit", lambda *a, **k: None)
+
+    svc, _row = _mock_create_workspace_svc(ws_id, meta={"catalog_choice": "with_catalog"})
+    client = MagicMock()
+
+    app.dependency_overrides[current_user] = lambda: {"id": "u1", "email": "a@b.com"}
+    app.dependency_overrides[user_client] = lambda: client
+    app.dependency_overrides[service_client] = lambda: svc
+    api = TestClient(app)
+    try:
+        res = api.post(
+            "/api/v1/workspaces",
+            headers={"Authorization": "Bearer t"},
+            json={
+                "name": "With Cat",
+                "onboarding": True,
+                "seed_starter_catalog": True,
+                "onboarding_metadata": {"catalog_choice": "with_catalog"},
+            },
+        )
+        assert res.status_code == 200, res.text
+        starter_calls = [
+            c for c in svc.rpc.call_args_list if c.args and c.args[0] == "seed_starter_catalog"
+        ]
+        assert len(starter_calls) == 1
+    finally:
+        app.dependency_overrides.clear()

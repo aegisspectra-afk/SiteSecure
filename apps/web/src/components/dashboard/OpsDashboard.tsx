@@ -28,6 +28,7 @@ import { NextBestAction } from "./NextBestAction";
 import { OpsBoardCard } from "./OpsBoardCard";
 import { QuotePipeline } from "./QuotePipeline";
 import { RecentQuotes } from "./RecentQuotes";
+import { UnscheduledWork } from "./UnscheduledWork";
 import { UsageThresholdBanner, usageThresholdMeters } from "./UsageThresholdBanner";
 import { WorkspaceSetup } from "./WorkspaceSetup";
 
@@ -168,12 +169,15 @@ export function OpsDashboard({
     (roleKey === "owner" || roleKey === "administrator" || roleKey === "manager" || roleKey === "admin");
 
   const showTodaySection = showToday;
-  const showActivity = activityItems.length > 0;
-  const showAttention = !showActivation && attentionTotal > 0;
+  // Always keep Attention + Activity rails visible (calm/empty states) outside activation.
+  const showActivity = !showActivation;
+  const showAttention = !showActivation;
   const showCommercial = showQuotes && Boolean(summary) && !showActivation;
+  const unscheduledItems = data.unscheduled?.items ?? [];
+  const showUnscheduled = showToday && !showActivation && unscheduledItems.length > 0;
   const showGettingStarted = showWorkspaceSetup || Boolean(showActivation && effectiveNextAction);
 
-  const showPrimary = showTodaySection || showAttention || showOpsBoard;
+  const showPrimary = showTodaySection || showAttention || showOpsBoard || showUnscheduled;
   const showSecondary = showActivity || showCommercial;
 
   const isSparseWorkbench = !showAttention && !showSecondary && showTodaySection && showGettingStarted;
@@ -276,6 +280,7 @@ export function OpsDashboard({
                   {showTodaySection ? <ActiveWork items={todayItems} compactEmpty /> : null}
                 </div>
               ) : null}
+              {showUnscheduled ? <UnscheduledWork items={unscheduledItems} /> : null}
               {showOpsBoard && opsBoard ? <OpsBoardCard board={opsBoard} /> : null}
             </DashSection>
           ) : null}
@@ -319,13 +324,17 @@ export function ObserveDashboard({
   const leadRows = filterLeadAttention(leadAttentionItems);
   const attentionGroups = [...data.attention, ...leadsToAttentionGroups(leadRows)];
   const attentionTotal = attentionEntityCount(attentionGroups);
-  const showToday = data.today.items.length > 0;
-  const showAttention = attentionTotal > 0;
+  const canViewJobs = can(roleKey, "jobs.view", features);
+  const showToday = canViewJobs;
   const recentQuotes = data.recent_quotes ?? [];
   const activityItems = data.activity ?? [];
-  const showActivity = activityItems.length > 0;
+  const unscheduledItems = data.unscheduled?.items ?? [];
   const empty =
-    attentionTotal === 0 && data.today.items.length === 0 && activityItems.length === 0 && recentQuotes.length === 0;
+    attentionTotal === 0 &&
+    data.today.items.length === 0 &&
+    activityItems.length === 0 &&
+    recentQuotes.length === 0 &&
+    unscheduledItems.length === 0;
 
   return (
     <div
@@ -342,32 +351,32 @@ export function ObserveDashboard({
         todayCount={data.today.items.length}
         quotesOpen={showQuotes ? (data.summary?.quotes_open ?? 0) : 0}
         showQuotes={showQuotes}
-        showToday={showToday || can(roleKey, "jobs.view", features)}
+        showToday={showToday}
         showCreate={false}
         summary={showQuotes ? data.summary : null}
         chart={data.business_chart ?? null}
       />
 
-      {showAttention || showToday ? (
-        <DashSection id="ops" label={he.dashZoneOps}>
-          <div
-            className={cn("grid min-w-0 gap-4", showAttention && showToday && "@4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]")}
-          >
-            {showAttention ? <CommandStatus attention={attentionGroups} canCreateProject={false} /> : null}
-            {showToday ? <ActiveWork items={data.today.items} compactEmpty /> : null}
-          </div>
-        </DashSection>
-      ) : null}
+      <DashSection id="ops" label={he.dashZoneOps}>
+        <div
+          className={cn(
+            "grid min-w-0 gap-4",
+            showToday && "@4xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]",
+          )}
+        >
+          <CommandStatus attention={attentionGroups} canCreateProject={false} />
+          {showToday ? <ActiveWork items={data.today.items} compactEmpty /> : null}
+        </div>
+        {unscheduledItems.length > 0 ? <UnscheduledWork items={unscheduledItems} /> : null}
+      </DashSection>
 
-      {showActivity || showQuotes ? (
-        <DashSection id="commercial" label={he.dashZoneCommercial}>
-          <div className={cn("grid min-w-0 gap-4", showActivity && showQuotes && "@4xl:grid-cols-2")}>
-            {showActivity ? <DashboardActivity items={activityItems} /> : null}
-            {showQuotes && data.summary ? <QuotePipeline summary={data.summary} linked={false} /> : null}
-          </div>
-          {showQuotes ? <RecentQuotes quotes={recentQuotes} /> : null}
-        </DashSection>
-      ) : null}
+      <DashSection id="commercial" label={he.dashZoneCommercial}>
+        <div className={cn("grid min-w-0 gap-4", showQuotes && "@4xl:grid-cols-2")}>
+          <DashboardActivity items={activityItems} />
+          {showQuotes && data.summary ? <QuotePipeline summary={data.summary} linked={false} /> : null}
+        </div>
+        {showQuotes ? <RecentQuotes quotes={recentQuotes} /> : null}
+      </DashSection>
 
       {empty ? (
         <EmptyState variant="card" title={he.dashboardEmptyTitle} description={he.viewerEmptyBody} />

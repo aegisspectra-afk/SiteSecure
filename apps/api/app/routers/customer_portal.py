@@ -41,6 +41,7 @@ from ..portal_access import (
     project_quote,
     project_service_call,
     project_site,
+    project_system,
     project_warranty,
     should_touch_login,
 )
@@ -1148,6 +1149,25 @@ def _build_home(service: ServiceClient, grant: dict) -> dict:
         )
         installations = [project_installation(row) for row in job_rows]
 
+    systems = []
+    if (
+        (has_capability(grant, "portal.equipment.view") or has_capability(grant, "portal.installations.view"))
+        and owned["site_ids"]
+    ):
+        system_rows = as_list(
+            service.get(
+                "systems",
+                params={
+                    "workspace_id": f"eq.{workspace_id}",
+                    "site_id": f"in.({','.join(sorted(owned['site_ids']))})",
+                    "status": "in.(active,inactive)",
+                    "select": "id,site_id,type,name,status,manufacturer,model",
+                    "order": "name.asc",
+                },
+            )
+        )
+        systems = [item for item in (project_system(row) for row in system_rows) if item]
+
     equipment = []
     if has_capability(grant, "portal.equipment.view") and owned["site_ids"]:
         eq_rows = as_list(
@@ -1157,7 +1177,7 @@ def _build_home(service: ServiceClient, grant: dict) -> dict:
                     "workspace_id": f"eq.{workspace_id}",
                     "site_id": f"in.({','.join(sorted(owned['site_ids']))})",
                     "status": "eq.installed",
-                    "select": "id,site_id,name,category,manufacturer,model,serial,installed_at,status",
+                    "select": "id,site_id,system_id,name,category,manufacturer,model,serial,installed_at,status",
                     "order": "name.asc",
                 },
             )
@@ -1190,7 +1210,7 @@ def _build_home(service: ServiceClient, grant: dict) -> dict:
                     "customer_id": f"eq.{customer_id}",
                     "deleted_at": "is.null",
                     "status": f"in.({','.join(sorted(QUOTE_PORTAL_STATUSES))})",
-                    "select": "id,number,status,total_gross,sent_at,valid_until",
+                    "select": "id,number,title,status,total_gross,sent_at,valid_until,approved_at,approved_name,rejected_at",
                     "order": "sent_at.desc",
                     **site_scope,
                 },
@@ -1239,6 +1259,7 @@ def _build_home(service: ServiceClient, grant: dict) -> dict:
         "customer_name": customers[0].get("display_name") or "",
         "profile": project_profile(customers[0], str(grant.get("email") or "")),
         "sites": sites,
+        "systems": systems,
         "installations": installations,
         "equipment": equipment,
         "warranties": warranties,

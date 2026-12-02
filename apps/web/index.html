@@ -74,11 +74,22 @@
         var BRAND_CANVAS = "#070b12";
         var THEMED_AUTH_PATHS = ["/login", "/register", "/verify-email", "/forgot-password", "/reset-password", "/onboarding"];
         var THEMED_AUTH_PREFIXES = ["/invite/", "/portal/invite/"];
-        function isBrandDarkPath(pathname) {
+        function normalizePath(pathname) {
           var path = String(pathname || "/").split("?")[0].split("#")[0];
           if (!path) path = "/";
           if (path.length > 1 && path.charAt(path.length - 1) === "/") path = path.slice(0, -1);
+          return path;
+        }
+        function isForcedLightPath(pathname) {
+          var path = normalizePath(pathname);
+          if (path === "/public/quotes" || path.indexOf("/public/quotes/") === 0) return true;
+          if (path === "/q" || path.indexOf("/q/") === 0) return true;
+          return false;
+        }
+        function isBrandDarkPath(pathname) {
+          var path = normalizePath(pathname);
           if (path === "/") return false;
+          if (isForcedLightPath(path)) return false;
           if (THEMED_AUTH_PATHS.indexOf(path) !== -1) return false;
           for (var i = 0; i < THEMED_AUTH_PREFIXES.length; i++) {
             if (path.indexOf(THEMED_AUTH_PREFIXES[i]) === 0) return false;
@@ -93,15 +104,16 @@
           var stored = localStorage.getItem(KEY);
           if (stored === "light" || stored === "dark" || stored === "system") mode = stored;
         } catch (e) {}
-        var dark = mode === "dark";
-        if (mode === "system") {
+        var forcedLight = isForcedLightPath(location.pathname);
+        var dark = !forcedLight && mode === "dark";
+        if (!forcedLight && mode === "system") {
           try {
             dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
           } catch (e) {
             dark = false;
           }
         }
-        var brandDark = isBrandDarkPath(location.pathname);
+        var brandDark = !forcedLight && isBrandDarkPath(location.pathname);
         var root = document.documentElement;
         root.dataset.themeMode = mode;
         root.dataset.theme = dark ? "dark" : "light";

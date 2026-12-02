@@ -1,7 +1,8 @@
-"""Q2.7 starter catalog, live on LOCAL Supabase (migration 20261115120000 applied locally).
+"""Q2.7 starter catalog, live on LOCAL Supabase (migration 20261115120000 + optional catalog).
 
-New workspaces get it automatically; POST /catalog/starter loads it for existing ones,
-idempotently; sample prices are marked until the price is edited.
+Opt-in via seed_starter_catalog (test helper _owner_workspace opts in).
+POST /catalog/starter loads it for existing workspaces idempotently;
+sample prices are marked until the price is edited.
 """
 
 from __future__ import annotations

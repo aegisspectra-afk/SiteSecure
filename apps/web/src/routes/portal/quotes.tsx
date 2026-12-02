@@ -4,7 +4,7 @@ import { useState } from "react";
 import { PortalShell } from "../../components/portal/PortalShell";
 import { he } from "../../i18n/he";
 import { formatMoney } from "../../lib/quotes";
-import { quoteStatusLabel } from "../../lib/quotes";
+import { portalQuoteStatusLabel } from "../../lib/portal-labels";
 import { usePortalContext } from "../../lib/use-portal-context";
 
 export const Route = createFileRoute("/portal/quotes")({
@@ -18,7 +18,7 @@ function PortalQuotesPage() {
 
   if (!ctx.authed) return <Navigate to="/portal/login" />;
   const home = ctx.home;
-  if (!home || !ctx.accessId) return <p className="p-6 text-sm text-fg-muted">{he.loading}</p>;
+  if (!home || !ctx.accessId) return <p className="p-6 text-base text-fg-muted">{he.loading}</p>;
 
   async function openQuote(quoteId: string) {
     if (!ctx.accessId) return;
@@ -36,27 +36,37 @@ function PortalQuotesPage() {
 
   return (
     <PortalShell title={he.portalSectionQuotes} brand={home.installer_brand} onSignOut={ctx.signOut}>
-      {home.quotes.length === 0 ? <p className="text-sm text-fg-muted">—</p> : null}
-      {error ? <p className="mb-3 text-sm text-danger">{error}</p> : null}
+      {home.quotes.length === 0 ? <p className="text-base text-fg-muted">{he.portalEmptyQuotes}</p> : null}
+      {error ? <p className="mb-3 text-base text-danger">{error}</p> : null}
       <ul className="space-y-3">
         {home.quotes.map((quote) => (
-          <li key={quote.id} className="rounded border border-border p-3 text-sm text-fg">
-            <p className="font-medium">
-              {quote.number} · {quoteStatusLabel(quote.status)}
+          <li key={quote.id} className="rounded-[var(--radius-card)] border border-border p-4 text-base text-fg">
+            <p className="font-semibold">
+              {quote.number}
+              {quote.title ? ` · ${quote.title}` : ""}
             </p>
-            {quote.total_gross != null ? <p className="text-fg-muted">{formatMoney(quote.total_gross)}</p> : null}
+            <p className="mt-1 text-fg-muted">
+              {portalQuoteStatusLabel(quote.status, quote.is_signed)}
+              {home.installer_brand ? ` · ${home.installer_brand}` : ""}
+            </p>
+            {quote.valid_until ? <p className="text-fg-muted">תוקף: {quote.valid_until}</p> : null}
+            {quote.total_gross != null ? <p className="mt-1 font-medium">{formatMoney(quote.total_gross)}</p> : null}
             {quote.can_open ? (
               <Button
                 type="button"
                 variant="secondary"
-                className="mt-2 min-h-12 text-base"
+                className="mt-3 min-h-12 text-base"
                 disabled={openingId === quote.id}
                 onClick={() => void openQuote(quote.id)}
               >
-                {he.portalQuoteOpen}
+                {he.portalQuoteView}
               </Button>
             ) : (
-              <p className="text-xs text-fg-muted">ההצעה כבר אושרה או נדחתה.</p>
+              <p className="mt-2 text-[13px] text-fg-muted">
+                {quote.status === "approved"
+                  ? "ההצעה אושרה. מסמכים חתומים יופיעו במסמכים אם שוחררו ללקוח."
+                  : "ההצעה אינה פתוחה לאישור."}
+              </p>
             )}
           </li>
         ))}

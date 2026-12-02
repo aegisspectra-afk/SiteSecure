@@ -107,6 +107,8 @@ export function QuoteQuickAdd({
   canCatalog,
   canSystem,
   catalogKind = null,
+  catalogEmpty = false,
+  onOpenCatalog,
 }: {
   open: boolean;
   onClose: () => void;
@@ -121,6 +123,9 @@ export function QuoteQuickAdd({
   canSystem?: boolean;
   /** When "service", catalog hits are scoped to catalog kind=service. */
   catalogKind?: string | null;
+  /** Workspace has no catalog products yet (optional onboarding path). */
+  catalogEmpty?: boolean;
+  onOpenCatalog?: () => void;
 }) {
   const titleId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -328,6 +333,28 @@ export function QuoteQuickAdd({
             autoComplete="off"
           />
         </div>
+        {canCatalog && catalogEmpty && !catalogLoading ? (
+          <div
+            className="mx-3 mb-2 rounded-[var(--radius-control)] border border-border bg-bg-subtle px-3 py-3 text-start"
+            data-testid="cpq-quick-add-catalog-empty"
+          >
+            <p className="text-sm font-medium text-fg">{he.cpqQuickAddCatalogEmptyTitle}</p>
+            <p className="mt-1 text-xs text-fg-muted">{he.cpqQuickAddCatalogEmptyBody}</p>
+            {onOpenCatalog ? (
+              <button
+                type="button"
+                className="mt-2 text-sm font-medium text-action underline-offset-2 hover:underline"
+                data-testid="cpq-quick-add-catalog-empty-cta"
+                onClick={() => {
+                  onClose();
+                  onOpenCatalog();
+                }}
+              >
+                {he.cpqQuickAddCatalogEmptyCta}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
         <ul className="cpq-quick-add-list" role="listbox">
           {catalogLoading && searching ? (
             <li className="px-3 py-2 text-sm text-fg-muted">{he.loading}</li>

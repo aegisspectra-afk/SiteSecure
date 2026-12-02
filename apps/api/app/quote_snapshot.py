@@ -50,8 +50,10 @@ SIGNATURE_BLOCK = {
     "mode": "signature_pad_v1",
     "required": True,
     "title": "אישור והתחייבות",
-    "consent_he": "בחתימתי / באישורי אני מאשר/ת את פרטי ההצעה, התנאים והסכום כפי שמופיעים במסמך זה.",
-    "consent_text": "בחתימתי / באישורי אני מאשר/ת את פרטי ההצעה, התנאים והסכום כפי שמופיעים במסמך זה.",
+    # Keep in sync with web i18n `cqxTermsAccept` / consent_text_version `cqx_terms_v1`.
+    "consent_he": "קראתי את הצעת המחיר, את הפרטים ואת התנאים המפורטים בה, ואני מאשר/ת אותם.",
+    "consent_text_version": "cqx_terms_v1",
+    "consent_text": "קראתי את הצעת המחיר, את הפרטים ואת התנאים המפורטים בה, ואני מאשר/ת אותם.",
     "fields": ["full_name", "signature", "date"],
 }
 
@@ -260,6 +262,10 @@ def public_payload(
         payload["company_snapshot"] = snap
     if pdf_template and isinstance(pdf_template, dict):
         payload["pdf_template"] = pdf_template
+    # CCTV / plan summary frozen at send/share — never live-overlaid later.
+    summary = quote.get("system_summary")
+    if isinstance(summary, str) and summary.strip():
+        payload["system_summary"] = summary.strip()
     # B6: frozen site-tour photo refs (URLs resolved at assemble/PDF time).
     tour = quote.get("site_tour_photos")
     if isinstance(tour, list):

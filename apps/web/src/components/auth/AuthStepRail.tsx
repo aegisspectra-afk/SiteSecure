@@ -46,25 +46,34 @@ export function registerSteps(current: 1 | 2 | 3 = 1) {
 }
 
 export function onboardingSteps(
-  current: "profile" | "workspace" | "personalize" | "start_working" | "ready",
+  current:
+    | "profile"
+    | "workspace"
+    | "identity"
+    | "operations"
+    | "start"
+    | "personalize"
+    | "start_working"
+    | "ready",
 ) {
-  if (current === "profile" || current === "workspace") {
-    return [
-      { n: "01", label: "על העסק שלך", status: "current" as const },
-      { n: "02", label: "התאמת סביבה", status: "upcoming" as const },
-      { n: "03", label: "מתחילים לעבוד", status: "upcoming" as const },
-    ];
-  }
-  if (current === "personalize") {
-    return [
-      { n: "01", label: "על העסק שלך", status: "done" as const },
-      { n: "02", label: "התאמת סביבה", status: "current" as const },
-      { n: "03", label: "מתחילים לעבוד", status: "upcoming" as const },
-    ];
-  }
-  return [
-    { n: "01", label: "על העסק שלך", status: "done" as const },
-    { n: "02", label: "התאמת סביבה", status: "done" as const },
-    { n: "03", label: "מתחילים לעבוד", status: "current" as const },
-  ];
+  const steps = [
+    { n: "01", label: "על העסק שלך" },
+    { n: "02", label: "התאמת סביבה" },
+    { n: "03", label: "מתחילים לעבוד" },
+  ] as const;
+
+  const index =
+    current === "profile" || current === "identity"
+      ? 0
+      : current === "workspace" || current === "operations" || current === "personalize"
+        ? 1
+        : 2;
+
+  return steps.map((s, i) => ({
+    ...s,
+    status: (i < index ? "done" : i === index ? "current" : "upcoming") as
+      | "done"
+      | "current"
+      | "upcoming",
+  }));
 }

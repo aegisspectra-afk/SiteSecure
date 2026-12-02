@@ -29,6 +29,13 @@ export {
   SuccessState,
   type AlertTone,
 } from "./Feedback";
+export {
+  SiteSecureLoader,
+  type SiteSecureLoaderProps,
+  type SiteSecureLoaderSize,
+  type SiteSecureLoaderTone,
+  type SiteSecureLoaderVariant,
+} from "./SiteSecureLoader";
 export { Breadcrumbs, Pagination, type BreadcrumbItem } from "./Navigation";
 export {
   Drawer,

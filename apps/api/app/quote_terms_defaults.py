@@ -77,6 +77,12 @@ def merge_workspace_quote_terms_defaults(quotes_cfg: dict | None) -> dict[str, A
     cfg = dict(quotes_cfg or {})
     if not cfg.get("terms_templates"):
         cfg["terms_templates"] = workspace_terms_library(cfg)
+    if not _text(cfg.get("payment_terms")):
+        # Prefer first payment template body so new quotes are share/send ready.
+        for row in workspace_terms_library(cfg):
+            if str(row.get("kind") or "") == "payment_terms" and _text(row.get("body")):
+                cfg["payment_terms"] = _text(row.get("body"))
+                break
     if not _text(cfg.get("warranty")):
         cfg["warranty"] = BUILTIN_TERMS_TEMPLATES[3]["body"]
     if not _text(cfg.get("general_terms")):

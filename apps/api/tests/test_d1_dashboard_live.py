@@ -55,7 +55,12 @@ def _owner_workspace(s, api: TestClient, label: str) -> tuple[str, str]:
     email, password = f"ss.d1.{label}.{marker}@sitesecure.test", f"D1-{marker}-9x"
     _create_local_user(s, email, password)
     token = _password_grant(s, email, password)
-    ws = api.post("/api/v1/workspaces", headers=_auth(token), json={"name": f"D1 {label} {marker}"})
+    ws = api.post(
+        "/api/v1/workspaces",
+        headers=_auth(token),
+        # Live helpers historically assumed starter products; opt in explicitly after optional catalog.
+        json={"name": f"D1 {label} {marker}", "seed_starter_catalog": True},
+    )
     assert ws.status_code in {200, 201}, _snippet(ws)
     return token, str(ws.json()["id"])
 

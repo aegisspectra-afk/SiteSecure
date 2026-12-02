@@ -255,11 +255,26 @@ describe("RegisterForm", () => {
     await user.clear(screen.getByLabelText(he.passwordConfirm));
     await user.type(screen.getByLabelText(he.password), "long-enough");
     await user.type(screen.getByLabelText(he.passwordConfirm), "does-not-match");
+    expect(screen.getByText(he.passwordMismatch)).toBeInTheDocument();
+    expect(screen.getByLabelText(he.passwordConfirm)).toHaveAttribute("aria-invalid", "true");
     await user.click(screen.getByRole("button", { name: he.registerPrimary }));
     expect(onSubmit).not.toHaveBeenCalled();
     expect(screen.getByText(he.passwordMismatch)).toBeInTheDocument();
     expect(screen.getByLabelText(he.passwordConfirm)).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByLabelText(he.password)).not.toHaveAttribute("aria-invalid");
+  });
+
+  it("shows live match status when confirmation equals the password", async () => {
+    const user = userEvent.setup();
+    render(<RegisterForm onSubmit={vi.fn()} />);
+    await user.type(screen.getByLabelText(he.password), "S197678a!");
+    await user.type(screen.getByLabelText(he.passwordConfirm), "S197678a!");
+    expect(screen.getByTestId("password-match-ok")).toHaveTextContent(he.passwordMatch);
+    expect(screen.getByLabelText(he.passwordConfirm)).not.toHaveAttribute("aria-invalid");
+
+    await user.type(screen.getByLabelText(he.passwordConfirm), "x");
+    expect(screen.queryByTestId("password-match-ok")).not.toBeInTheDocument();
+    expect(screen.getByText(he.passwordMismatch)).toBeInTheDocument();
   });
 
   it("names the password strength level as the user types", async () => {
@@ -294,7 +309,8 @@ describe("register identity copy", () => {
     expect(screen.getByText(he.registerLead)).toBeInTheDocument();
     expect(screen.getByText(he.stepAccount)).toBeInTheDocument();
     expect(screen.getByText(he.stepBusiness)).toBeInTheDocument();
-    expect(screen.getByText(he.authStepOf(1, 3))).toBeInTheDocument();
+    expect(screen.queryByText(he.authStepOf(1, 3))).not.toBeInTheDocument();
+    expect(screen.getByText(he.authCreateAccount)).toBeInTheDocument();
     expect(screen.queryByText(he.businessName)).not.toBeInTheDocument();
   });
 });

@@ -34,10 +34,6 @@ export function AuthLayout({
     title: `${title} — ${he.brand}`,
     robots: "noindex, nofollow",
   });
-  const currentIndex = steps?.findIndex((step) => step.status === "current") ?? -1;
-  const stepOf =
-    steps && currentIndex >= 0 ? he.authStepOf(currentIndex + 1, steps.length) : undefined;
-  const slideKey = steps?.[currentIndex]?.n ?? "form";
   return (
     <div className="auth-root auth-adaptive flex min-h-dvh flex-col lg:flex-row" dir="ltr">
       <a href="#auth-form" className="skip-link">
@@ -54,16 +50,15 @@ export function AuthLayout({
             dir="rtl"
           >
             <div className="flex flex-col gap-7">
-              <AuthHeader kicker={kicker} stepOf={stepOf} title={heading ?? title} description={description} />
+              <AuthHeader kicker={kicker} title={heading ?? title} description={description} />
               {steps ? <AuthStepRail steps={steps} /> : null}
               <div id="auth-form" tabIndex={-1} className="auth-form-body outline-none">
-                {steps ? (
-                  <div key={slideKey} className="auth-form-slide">
-                    {children}
-                  </div>
-                ) : (
-                  children
-                )}
+                {/*
+                  Do not key children by the current rail step. Remounting wiped
+                  OnboardingSoloSetup local state and bounced users back to step 2
+                  after a successful "שמור והמשך".
+                */}
+                {steps ? <div className="auth-form-slide">{children}</div> : children}
               </div>
               {footer ? <div className="auth-form-footer">{footer}</div> : null}
             </div>

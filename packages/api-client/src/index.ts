@@ -98,6 +98,8 @@ export type OnboardingDraft = {
   idempotency_key?: string;
   customer_id?: string;
   catalog_imported?: boolean;
+  /** Onboarding opt-in for SS-* starter catalog. */
+  catalog_choice?: "with_catalog" | "without_catalog";
   skipped_steps?: string[];
   preferences?: Record<string, unknown>;
   updated_at?: string;
@@ -110,6 +112,7 @@ export type WorkspaceOnboardingMetadata = {
   payment_terms_saved?: boolean;
   catalog_imported?: boolean;
   catalog_count?: number;
+  catalog_choice?: "with_catalog" | "without_catalog";
   first_customer_id?: string;
   first_quote_id?: string;
   skipped_steps?: string[];
@@ -2068,20 +2071,59 @@ export type PortalHome = {
   installer_brand?: string;
   profile: { display_name: string; type: string; phone?: string | null; email: string };
   sites: Array<{ id: string; name: string; code: string; installation_status: string; address: Record<string, string> }>;
+  systems?: Array<{
+    id: string;
+    site_id?: string | null;
+    name: string;
+    type: string;
+    status: string;
+    manufacturer?: string | null;
+    model?: string | null;
+  }>;
   installations: Array<{ id: string; number: string; title: string; status: string; completed_at?: string | null; site_id?: string | null }>;
-  equipment: Array<{ id: string; site_id?: string | null; name: string; category: string; manufacturer?: string | null; model?: string | null; serial?: string | null; installed_at?: string | null; status: string }>;
+  equipment: Array<{
+    id: string;
+    site_id?: string | null;
+    system_id?: string | null;
+    name: string;
+    category: string;
+    manufacturer?: string | null;
+    model?: string | null;
+    serial?: string | null;
+    installed_at?: string | null;
+    status: string;
+  }>;
   warranties: Array<{ id: string; number: string; type: string; status: string; starts_on?: string | null; ends_on?: string | null; site_id?: string | null }>;
   quotes: Array<{
     id: string;
     number: string;
+    title?: string;
     status: string;
     total_gross?: number | null;
     sent_at?: string | null;
     valid_until?: string | null;
+    approved_at?: string | null;
+    approved_name?: string | null;
+    rejected_at?: string | null;
     can_open?: boolean;
+    is_signed?: boolean;
   }>;
   service: Array<{ id: string; number?: string | null; title: string; status: string; created_at?: string | null; site_id?: string | null }>;
   documents: Array<{ id: string; filename: string; mime_type?: string | null; created_at?: string | null }>;
+};
+
+export type PublicPortalOffer = {
+  available: boolean;
+  reason?: string;
+  message?: string;
+  mode?: "otp" | "invite";
+  phone?: string;
+  phone_hint?: string;
+  login_path?: string;
+  invite_path?: string;
+  email_hint?: string;
+  access_status?: string;
+  customer_name?: string;
 };
 
 export type AuditItem = {
@@ -2596,6 +2638,8 @@ export function createApiClient(opts: {
         intended_plan_key?: string;
         intended_extra_seats?: number;
         onboarding_metadata?: Record<string, unknown>;
+        /** When true, seed the SS-* starter catalog into the new workspace. Default false. */
+        seed_starter_catalog?: boolean;
       },
       requestOpts?: { idempotencyKey?: string },
     ) =>
@@ -4037,6 +4081,11 @@ export function createApiClient(opts: {
       request<PublicQuote>(`/api/v1/public/quotes/${encodeURIComponent(token)}/reject`, {
         method: "POST",
         body: JSON.stringify(body),
+      }),
+    requestPublicPortalOffer: (token: string) =>
+      request<PublicPortalOffer>(`/api/v1/public/quotes/${encodeURIComponent(token)}/portal-offer`, {
+        method: "POST",
+        body: JSON.stringify({}),
       }),
     listMembers: (workspaceId: string) =>
       request<MemberOut[]>(`/api/v1/workspaces/${workspaceId}/members`),

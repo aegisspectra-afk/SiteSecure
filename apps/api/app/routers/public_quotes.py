@@ -18,7 +18,7 @@ from ..supabase_service import ServiceClient
 router = APIRouter(prefix="/api/v1/public/quotes", tags=["public-quotes"])
 
 QUOTE_SELECT = (
-    "id,workspace_id,owner_user_id,number,status,version,valid_until,sent_at,viewed_at,"
+    "id,workspace_id,customer_id,owner_user_id,number,status,version,valid_until,sent_at,viewed_at,"
     "approved_at,rejected_at,approved_name,rejection_reason,deleted_at,"
     "presentation_mode,approved_alternative_id"
 )
@@ -239,12 +239,12 @@ def _assemble(svc: ServiceClient, token: str, *, mark_viewed: bool) -> dict:
     public["signature_captured"] = bool(captured) or bool(
         quote.get("approved_at") and quote.get("approved_name")
     )
-    from ..public_quote_extras import attach_item_thumbnails, load_cctv_system_summary
+    from ..public_quote_extras import attach_item_thumbnails
 
+    # Thumbnails are derived from frozen item catalog_snapshot fields only.
     attach_item_thumbnails(public)
-    summary_he = load_cctv_system_summary(svc, quote.get("workspace_id"), quote.get("id"))
-    if summary_he:
-        public["system_summary"] = summary_he
+    # system_summary and commercial fields must come from quote_versions.snapshot only.
+    # Do not overlay live system_designs / quote_items onto a published version.
     # B6: resolve frozen tour photo refs to short-lived signed URLs for the customer.
     tour = public.get("site_tour_photos")
     if isinstance(tour, list) and tour:
@@ -376,6 +376,12 @@ def approve_public_quote(
         "version": access["version"],
         "name": name,
         "terms_accepted": True,
+        # Stable product consent copy id — keep aligned with quote_snapshot.SIGNATURE_BLOCK
+        # and web i18n `cqxTermsAccept` / `cqxTermsAcceptVersion`.
+        "consent_text_version": "cqx_terms_v1",
+        "consent_text": (
+            "קראתי את הצעת המחיר, את הפרטים ואת התנאים המפורטים בה, ואני מאשר/ת אותם."
+        ),
         "has_signature": True,
         "signature_document_id": captured.get("document_id"),
         "signature_storage_path": captured.get("storage_path"),
@@ -450,3 +456,21 @@ def reject_public_quote(
     public["can_reject"] = False
     public["rejected_at"] = quote.get("rejected_at")
     return public
+
+
+@router.post("/{token}/portal-offer")
+def public_quote_portal_offer(
+    token: str,
+    svc: Annotated[ServiceClient, Depends(service_client)],
+) -> dict:
+    """After approve+sign: ensure a portal grant for the quote's customer (server-side).
+
+    Optional — skipping this endpoint must not affect approval/signature validity.
+    """
+    from ..portal_offer import ensure_portal_offer_from_approved_quote
+
+    access = _load_access(svc, token)
+    quote = _maybe_expire(svc, _load_quote(svc, access))
+    if int(quote.get("version") or 1) != int(access.get("version") or 1):
+        raise ApiError(403, "RESOURCE_STATE", MESSAGES["RESOURCE_STATE"], {"state": "superseded"})
+    return ensure_portal_offer_from_approved_quote(svc, quote)

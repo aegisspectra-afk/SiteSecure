@@ -1,7 +1,8 @@
-import { CircleAlert, CircleCheck, Inbox, Info, LoaderCircle, TriangleAlert, X } from "lucide-react";
+import { CircleAlert, CircleCheck, Inbox, Info, TriangleAlert, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "./cn";
 import type { StatusTone } from "./Display";
+import { SiteSecureLoader } from "./SiteSecureLoader";
 
 export function Skeleton({ className }: { className?: string }) {
   return (
@@ -16,13 +17,11 @@ export function Skeleton({ className }: { className?: string }) {
 }
 
 /**
- * Single source of truth for spinning loaders (Spinner, Button / IconButton `loading`).
- * Under `prefers-reduced-motion: reduce` the rotation stops; the glyph stays a static
- * open arc (LoaderCircle), which still reads as "loading" — state is also conveyed by
- * `aria-busy` / `role="status"`, never by motion alone.
+ * Shared spinner. Renders the branded SiteSecureLoader (same animation core as Button /
+ * IconButton `loading`); the public API (label / size / className) is unchanged. Under
+ * `prefers-reduced-motion: reduce` the loader stops and stays a static brand mark — state is
+ * also conveyed by `role="status"` / `aria-busy`, never by motion alone.
  */
-export const SPIN_CLASS = "animate-spin motion-reduce:animate-none";
-
 export function Spinner({
   label,
   size = "md",
@@ -34,14 +33,9 @@ export function Spinner({
   className?: string;
 }) {
   const icon = (
-    <LoaderCircle
-      className={cn(
-        "shrink-0 text-fg-muted",
-        SPIN_CLASS,
-        size === "sm" ? "size-4" : size === "lg" ? "size-8" : "size-5",
-        className,
-      )}
-      aria-hidden
+    <SiteSecureLoader
+      size={size === "lg" ? "medium" : "small"}
+      className={cn(size === "sm" ? "size-4" : size === "lg" ? "size-8" : "size-5", className)}
     />
   );
   if (!label) return icon;

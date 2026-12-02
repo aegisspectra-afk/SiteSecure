@@ -94,6 +94,14 @@ def _jobs() -> list[dict]:
             "site_id": "s1",
             "scheduled_for": "2026-08-13T09:00:00+00:00",
         },
+        {
+            "id": "job-undated",
+            "number": "J-00007",
+            "status": "scheduled",
+            "customer_id": "c1",
+            "site_id": "s1",
+            "scheduled_for": None,
+        },
     ]
 
 
@@ -204,6 +212,15 @@ def test_owner_attention_is_objects_not_kpis():
     ids = {item["entity_id"] for item in unassigned["items"]}
     assert "job-open" in ids
     assert "job-assigned" not in ids
+
+
+def test_ops_exposes_unscheduled_bucket_sales_does_not():
+    owner = _build("owner")
+    assert owner["unscheduled"] is not None
+    undated_ids = {item["entity_id"] for item in owner["unscheduled"]["items"]}
+    assert "job-undated" in undated_ids
+    sales = _build("sales")
+    assert sales["unscheduled"] is None
 
 
 def test_sales_sees_only_owned_quotes_and_no_unassigned_jobs():

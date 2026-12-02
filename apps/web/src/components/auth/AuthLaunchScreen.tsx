@@ -1,5 +1,5 @@
 import { Check } from "lucide-react";
-import { cn } from "@site-secure/ui";
+import { cn, SiteSecureLoader } from "@site-secure/ui";
 import { he } from "../../i18n/he";
 
 export type AuthLaunchPhase = "session" | "workspace" | "ready";
@@ -44,7 +44,7 @@ export function AuthLaunchScreen({
               <Check className="size-4" strokeWidth={2.5} />
             </span>
           ) : (
-            <span className="auth-launch-diamond" />
+            <SiteSecureLoader size="large" />
           )}
         </div>
 
@@ -72,7 +72,7 @@ export function AuthLaunchScreen({
                 aria-current={state === "current" ? "step" : undefined}
               >
                 <span className="auth-launch-step-mark" aria-hidden>
-                  {state === "done" ? "✓" : state === "current" ? <span className="auth-launch-step-spin" /> : "○"}
+                  {state === "done" ? "✓" : state === "current" ? <SiteSecureLoader size="small" className="size-3.5" /> : "○"}
                 </span>
                 <span className="auth-launch-step-label">{step.label}</span>
               </li>

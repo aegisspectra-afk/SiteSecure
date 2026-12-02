@@ -120,6 +120,7 @@ class OnboardingDraftPatch(BaseModel):
     idempotency_key: str | None = Field(default=None, min_length=8, max_length=100)
     customer_id: str | None = Field(default=None, max_length=64)
     catalog_imported: bool | None = None
+    catalog_choice: Literal["with_catalog", "without_catalog"] | None = None
     skipped_steps: list[str] | None = Field(default=None, max_length=10)
     preferences: dict[str, Any] | None = None
     clear: bool = False

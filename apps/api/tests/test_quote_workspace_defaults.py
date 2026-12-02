@@ -79,6 +79,25 @@ def test_payment_terms_default_when_empty():
     assert payload2["payment_terms"] == "מקדמה 50%"
 
 
+def test_payment_terms_default_from_first_template_when_workspace_field_missing():
+    payload = {}
+    apply_quote_create_defaults(
+        payload,
+        quotes_cfg={
+            "terms_templates": [
+                {
+                    "id": "pay_net30",
+                    "kind": "payment_terms",
+                    "name_he": "שוטף + 30",
+                    "body": "תשלום שוטף + 30 ימים ממועד החשבונית.",
+                }
+            ]
+        },
+        timezone_name="Asia/Jerusalem",
+    )
+    assert payload["payment_terms"] == "תשלום שוטף + 30 ימים ממועד החשבונית."
+
+
 def test_payment_terms_precedence_quote_over_workspace_over_template():
     """PDF merge: template paymentTerms filled from workspace only when template lacks it."""
     tpl = {"id": "t1"}

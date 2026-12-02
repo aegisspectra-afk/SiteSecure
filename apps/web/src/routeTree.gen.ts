@@ -58,10 +58,13 @@ import { Route as LegalSlugRouteImport } from "./routes/legal/$slug"
 import { Route as PlatformIndexRouteImport } from "./routes/platform/index"
 import { Route as PortalIndexRouteImport } from "./routes/portal/index"
 import { Route as PortalChooseRouteImport } from "./routes/portal/choose"
+import { Route as PortalDocumentsRouteImport } from "./routes/portal/documents"
 import { Route as PortalInstallationsRouteImport } from "./routes/portal/installations"
 import { Route as PortalLoginRouteImport } from "./routes/portal/login"
+import { Route as PortalProfileRouteImport } from "./routes/portal/profile"
 import { Route as PortalQuotesRouteImport } from "./routes/portal/quotes"
 import { Route as PortalServiceRouteImport } from "./routes/portal/service"
+import { Route as PortalSystemsRouteImport } from "./routes/portal/systems"
 import { Route as PortalWarrantiesRouteImport } from "./routes/portal/warranties"
 import { Route as QTokenRouteImport } from "./routes/q/$token"
 import { Route as SolutionsIndexRouteImport } from "./routes/solutions/index"
@@ -415,6 +418,11 @@ const PortalChooseRoute = PortalChooseRouteImport.update({
   path: "/choose",
   getParentRoute: () => PortalRouteRoute,
 } as any)
+const PortalDocumentsRoute = PortalDocumentsRouteImport.update({
+  id: "/documents",
+  path: "/documents",
+  getParentRoute: () => PortalRouteRoute,
+} as any)
 const PortalInstallationsRoute = PortalInstallationsRouteImport.update({
   id: "/installations",
   path: "/installations",
@@ -425,6 +433,11 @@ const PortalLoginRoute = PortalLoginRouteImport.update({
   path: "/login",
   getParentRoute: () => PortalRouteRoute,
 } as any)
+const PortalProfileRoute = PortalProfileRouteImport.update({
+  id: "/profile",
+  path: "/profile",
+  getParentRoute: () => PortalRouteRoute,
+} as any)
 const PortalQuotesRoute = PortalQuotesRouteImport.update({
   id: "/quotes",
   path: "/quotes",
@@ -433,6 +446,11 @@ const PortalQuotesRoute = PortalQuotesRouteImport.update({
 const PortalServiceRoute = PortalServiceRouteImport.update({
   id: "/service",
   path: "/service",
+  getParentRoute: () => PortalRouteRoute,
+} as any)
+const PortalSystemsRoute = PortalSystemsRouteImport.update({
+  id: "/systems",
+  path: "/systems",
   getParentRoute: () => PortalRouteRoute,
 } as any)
 const PortalWarrantiesRoute = PortalWarrantiesRouteImport.update({
@@ -1021,10 +1039,13 @@ export interface FileRoutesByFullPath {
   "/knowledge/$slug": typeof KnowledgeSlugRoute
   "/legal/$slug": typeof LegalSlugRoute
   "/portal/choose": typeof PortalChooseRoute
+  "/portal/documents": typeof PortalDocumentsRoute
   "/portal/installations": typeof PortalInstallationsRoute
   "/portal/login": typeof PortalLoginRoute
+  "/portal/profile": typeof PortalProfileRoute
   "/portal/quotes": typeof PortalQuotesRoute
   "/portal/service": typeof PortalServiceRoute
+  "/portal/systems": typeof PortalSystemsRoute
   "/portal/warranties": typeof PortalWarrantiesRoute
   "/q/$token": typeof QTokenRoute
   "/solutions/enterprise": typeof SolutionsEnterpriseRoute
@@ -1173,10 +1194,13 @@ export interface FileRoutesByTo {
   "/knowledge/$slug": typeof KnowledgeSlugRoute
   "/legal/$slug": typeof LegalSlugRoute
   "/portal/choose": typeof PortalChooseRoute
+  "/portal/documents": typeof PortalDocumentsRoute
   "/portal/installations": typeof PortalInstallationsRoute
   "/portal/login": typeof PortalLoginRoute
+  "/portal/profile": typeof PortalProfileRoute
   "/portal/quotes": typeof PortalQuotesRoute
   "/portal/service": typeof PortalServiceRoute
+  "/portal/systems": typeof PortalSystemsRoute
   "/portal/warranties": typeof PortalWarrantiesRoute
   "/q/$token": typeof QTokenRoute
   "/solutions/enterprise": typeof SolutionsEnterpriseRoute
@@ -1335,10 +1359,13 @@ export interface FileRoutesById {
   "/knowledge/$slug": typeof KnowledgeSlugRoute
   "/legal/$slug": typeof LegalSlugRoute
   "/portal/choose": typeof PortalChooseRoute
+  "/portal/documents": typeof PortalDocumentsRoute
   "/portal/installations": typeof PortalInstallationsRoute
   "/portal/login": typeof PortalLoginRoute
+  "/portal/profile": typeof PortalProfileRoute
   "/portal/quotes": typeof PortalQuotesRoute
   "/portal/service": typeof PortalServiceRoute
+  "/portal/systems": typeof PortalSystemsRoute
   "/portal/warranties": typeof PortalWarrantiesRoute
   "/q/$token": typeof QTokenRoute
   "/solutions/enterprise": typeof SolutionsEnterpriseRoute
@@ -1499,10 +1526,13 @@ export interface FileRouteTypes {
     | "/knowledge/$slug"
     | "/legal/$slug"
     | "/portal/choose"
+    | "/portal/documents"
     | "/portal/installations"
     | "/portal/login"
+    | "/portal/profile"
     | "/portal/quotes"
     | "/portal/service"
+    | "/portal/systems"
     | "/portal/warranties"
     | "/q/$token"
     | "/solutions/enterprise"
@@ -1651,10 +1681,13 @@ export interface FileRouteTypes {
     | "/knowledge/$slug"
     | "/legal/$slug"
     | "/portal/choose"
+    | "/portal/documents"
     | "/portal/installations"
     | "/portal/login"
+    | "/portal/profile"
     | "/portal/quotes"
     | "/portal/service"
+    | "/portal/systems"
     | "/portal/warranties"
     | "/q/$token"
     | "/solutions/enterprise"
@@ -1812,10 +1845,13 @@ export interface FileRouteTypes {
     | "/knowledge/$slug"
     | "/legal/$slug"
     | "/portal/choose"
+    | "/portal/documents"
     | "/portal/installations"
     | "/portal/login"
+    | "/portal/profile"
     | "/portal/quotes"
     | "/portal/service"
+    | "/portal/systems"
     | "/portal/warranties"
     | "/q/$token"
     | "/solutions/enterprise"
@@ -2313,6 +2349,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof PortalChooseRouteImport
       parentRoute: typeof PortalRouteRoute
     }
+    "/portal/documents": {
+      id: "/portal/documents"
+      path: "/documents"
+      fullPath: "/portal/documents"
+      preLoaderRoute: typeof PortalDocumentsRouteImport
+      parentRoute: typeof PortalRouteRoute
+    }
     "/portal/installations": {
       id: "/portal/installations"
       path: "/installations"
@@ -2327,6 +2370,13 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof PortalLoginRouteImport
       parentRoute: typeof PortalRouteRoute
     }
+    "/portal/profile": {
+      id: "/portal/profile"
+      path: "/profile"
+      fullPath: "/portal/profile"
+      preLoaderRoute: typeof PortalProfileRouteImport
+      parentRoute: typeof PortalRouteRoute
+    }
     "/portal/quotes": {
       id: "/portal/quotes"
       path: "/quotes"
@@ -2339,6 +2389,13 @@ declare module "@tanstack/react-router" {
       path: "/service"
       fullPath: "/portal/service"
       preLoaderRoute: typeof PortalServiceRouteImport
+      parentRoute: typeof PortalRouteRoute
+    }
+    "/portal/systems": {
+      id: "/portal/systems"
+      path: "/systems"
+      fullPath: "/portal/systems"
+      preLoaderRoute: typeof PortalSystemsRouteImport
       parentRoute: typeof PortalRouteRoute
     }
     "/portal/warranties": {
@@ -3433,10 +3490,13 @@ const PlatformRouteRouteWithChildren = PlatformRouteRoute._addFileChildren(
 
 interface PortalRouteRouteChildren {
   PortalChooseRoute: typeof PortalChooseRoute
+  PortalDocumentsRoute: typeof PortalDocumentsRoute
   PortalInstallationsRoute: typeof PortalInstallationsRoute
   PortalLoginRoute: typeof PortalLoginRoute
+  PortalProfileRoute: typeof PortalProfileRoute
   PortalQuotesRoute: typeof PortalQuotesRoute
   PortalServiceRoute: typeof PortalServiceRoute
+  PortalSystemsRoute: typeof PortalSystemsRoute
   PortalWarrantiesRoute: typeof PortalWarrantiesRoute
   PortalIndexRoute: typeof PortalIndexRoute
   PortalInviteTokenRoute: typeof PortalInviteTokenRoute
@@ -3445,10 +3505,13 @@ interface PortalRouteRouteChildren {
 
 const PortalRouteRouteChildren: PortalRouteRouteChildren = {
   PortalChooseRoute: PortalChooseRoute,
+  PortalDocumentsRoute: PortalDocumentsRoute,
   PortalInstallationsRoute: PortalInstallationsRoute,
   PortalLoginRoute: PortalLoginRoute,
+  PortalProfileRoute: PortalProfileRoute,
   PortalQuotesRoute: PortalQuotesRoute,
   PortalServiceRoute: PortalServiceRoute,
+  PortalSystemsRoute: PortalSystemsRoute,
   PortalWarrantiesRoute: PortalWarrantiesRoute,
   PortalIndexRoute: PortalIndexRoute,
   PortalInviteTokenRoute: PortalInviteTokenRoute,

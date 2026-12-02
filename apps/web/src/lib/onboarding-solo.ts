@@ -65,6 +65,37 @@ export function toWireOnboardingStep(
   return step === "start_working" ? "first_customer" : "business_vat";
 }
 
+const WIRE_SKIPPED_ALLOWLIST = new Set([
+  "business_vat",
+  "payment_terms",
+  "catalog",
+  "first_customer",
+  "first_quote",
+]);
+
+/**
+ * Consolidated UI skip ids (e.g. `personalize`) are not accepted by the API.
+ * Map them onto the server allowlist so persistence does not 400.
+ */
+export function toWireSkippedSteps(steps: readonly string[] | undefined | null): string[] {
+  if (!steps?.length) return [];
+  const out: string[] = [];
+  for (const raw of steps) {
+    const key = String(raw).trim();
+    if (!key) continue;
+    const wire =
+      key === "personalize"
+        ? "catalog"
+        : key === "start_working"
+          ? "first_customer"
+          : WIRE_SKIPPED_ALLOWLIST.has(key)
+            ? key
+            : null;
+    if (wire && !out.includes(wire)) out.push(wire);
+  }
+  return out;
+}
+
 /**
  * Payment terms are the owner's own wording (the product does not supply legal text).
  * The field starts with a bracketed placeholder that must be replaced before saving.

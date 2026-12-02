@@ -317,3 +317,68 @@ html.dark .public-root {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* SiteSecureLoader (packages/ui/src/SiteSecureLoader.tsx): the single animation core behind every
+   size and layout. Colour is currentColor; `--brand` maps it to the brand blue (readable on
+   light and dark surfaces), `current` lets buttons inherit their own text colour. */
+.ss-loader--brand {
+  color: var(--color-action-text);
+}
+
+.ss-loader__track,
+.ss-loader__trace,
+.ss-loader__core {
+  stroke: currentColor;
+  stroke-linejoin: round;
+}
+
+.ss-loader__track {
+  fill: none;
+  stroke-opacity: 0.22;
+}
+
+/* A segment (26% of the perimeter, pathLength=100) sweeps once around the outline per cycle. */
+.ss-loader__trace {
+  fill: none;
+  stroke-linecap: round;
+  stroke-dasharray: 26 74;
+  animation: ss-loader-trace 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+/* The brand diamond breathes in step with the sweep; it never rotates. */
+.ss-loader__core {
+  fill: currentColor;
+  fill-opacity: 0.28;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ss-loader-core 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+@keyframes ss-loader-trace {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+@keyframes ss-loader-core {
+  0%,
+  100% {
+    opacity: 0.7;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Reduced motion: a static brand mark (outline + highlighted arc + diamond). */
+@media (prefers-reduced-motion: reduce) {
+  .ss-loader__trace,
+  .ss-loader__core {
+    animation: none;
+  }
+}

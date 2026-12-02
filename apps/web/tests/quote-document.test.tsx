@@ -225,4 +225,46 @@ describe("QuoteDocument", () => {
     ]);
     expect(labels).not.toContain(he.quoteSubtotal);
   });
+
+  it("public presentation exposes mobile line cards alongside the desktop table", () => {
+    const { container } = render(
+      <QuoteDocument
+        presentation="public"
+        hideSignatureBlock
+        quote={{
+          id: "q-pub",
+          number: "Q-00001",
+          version: 1,
+          status: "sent",
+          superseded: false,
+          title: "הצעת מחיר ראשונה",
+          currency: "ILS",
+          vat_percent: 18,
+          subtotal_net: 900,
+          vat_amount: 162,
+          total_gross: 1062,
+          company: { name: "איליה מערכות מיגון", brand_name: "איליה מערכות מיגון" },
+          customer: { display_name: "מייק בסין", phone: "0532757750" },
+          site: null,
+          sections: [],
+          items: [
+            {
+              id: "cam",
+              quote_id: "q-pub",
+              description: "מצלמה 4MP",
+              qty: 2,
+              unit_price: 450,
+              line_net: 900,
+              item_type: "catalog",
+            },
+          ],
+        }}
+      />,
+    );
+    expect(container.querySelector(".quote-doc-public")).toBeTruthy();
+    expect(container.querySelector(".quote-doc-table--desktop")).toBeTruthy();
+    expect(container.querySelector(".quote-doc-line-cards")).toBeTruthy();
+    expect(container.querySelector(".quote-doc-line-card-meta")?.textContent).toMatch(/2/);
+    expect(screen.getByTestId("quote-public-summary").textContent).toMatch(/1,062/);
+  });
 });

@@ -948,6 +948,27 @@ def _mint_access(svc: ServiceClient, quote: dict, token: str) -> None:
     )
 
 
+# Once a version snapshot leaves draft, commercial content is write-once.
+# Approval freeze (signature) may still patch metadata via freeze_approval_on_version.
+_FROZEN_SNAPSHOT_STATUSES = frozenset(
+    {"sent", "viewed", "approved", "rejected", "expired", "cancelled", "superseded"}
+)
+
+
+def _snapshot_row_is_frozen(snapshot: object) -> bool:
+    if not isinstance(snapshot, dict):
+        return False
+    status = str(snapshot.get("status") or "").strip()
+    if status in _FROZEN_SNAPSHOT_STATUSES:
+        return True
+    public = snapshot.get("public")
+    if isinstance(public, dict):
+        pstatus = str(public.get("status") or "").strip()
+        if pstatus in _FROZEN_SNAPSHOT_STATUSES:
+            return True
+    return False
+
+
 def _upsert_version_snapshot(
     client: UserClient,
     user: dict,
@@ -956,10 +977,30 @@ def _upsert_version_snapshot(
     items: list[dict],
     *,
     snapshot_status: str,
-) -> None:
-    """Freeze (or refresh) the customer-facing snapshot for the current quote version."""
+) -> str:
+    """Freeze (or refresh draft) the customer-facing snapshot for the current quote version.
+
+    Returns: "created" | "updated" | "kept".
+    Non-draft snapshots are write-once — remint/share must not overwrite them.
+    Draft snapshots may refresh; a draft row may upgrade once to a sent freeze.
+    """
     quote_id = UUID(str(quote["id"]))
     version = int(quote.get("version") or 1)
+    existing = as_list(
+        client.get(
+            "quote_versions",
+            params={
+                "quote_id": f"eq.{quote_id}",
+                "workspace_id": f"eq.{workspace_id}",
+                "version": f"eq.{version}",
+                "select": "id,snapshot",
+            },
+        )
+    )
+    if existing and _snapshot_row_is_frozen(existing[0].get("snapshot")):
+        # Idempotent keep: published commercial document for this version stays immutable.
+        return "kept"
+
     workspace, customer, site = _related(client, workspace_id, quote)
     settings = _load_quote_settings(client, workspace_id)
     branding = settings.get("branding") if isinstance(settings.get("branding"), dict) else {}
@@ -1049,6 +1090,15 @@ def _upsert_version_snapshot(
                 for d in tour_docs
             ],
         }
+    # Freeze CCTV plan summary into the version document (no live overlay later).
+    try:
+        from ..public_quote_extras import load_cctv_system_summary
+
+        summary_he = load_cctv_system_summary(client, workspace_id, quote_id)
+    except Exception:
+        summary_he = None
+    if summary_he:
+        quote = {**quote, "system_summary": summary_he}
     snapshot = version_snapshot(
         quote,
         items,
@@ -1061,6 +1111,7 @@ def _upsert_version_snapshot(
         branding=branding,
         pdf_template=pdf_template,
     )
+    # Re-check just before write to shrink the concurrent remint race window.
     existing = as_list(
         client.get(
             "quote_versions",
@@ -1068,13 +1119,15 @@ def _upsert_version_snapshot(
                 "quote_id": f"eq.{quote_id}",
                 "workspace_id": f"eq.{workspace_id}",
                 "version": f"eq.{version}",
-                "select": "id",
+                "select": "id,snapshot",
             },
         )
     )
+    if existing and _snapshot_row_is_frozen(existing[0].get("snapshot")):
+        return "kept"
     writer = _quote_writer()
     if existing:
-        # return=representation: a silent 0-row update must fail, not publish a stale snapshot.
+        # Draft refresh or one-time draft→sent upgrade only.
         patched_or_403(
             writer.patch(
                 "quote_versions",
@@ -1087,7 +1140,7 @@ def _upsert_version_snapshot(
                 },
             )
         )
-        return
+        return "updated"
     created_or_403(
         writer.post(
             "quote_versions",
@@ -1100,6 +1153,7 @@ def _upsert_version_snapshot(
             },
         )
     )
+    return "created"
 
 
 def _prepare_share_link(

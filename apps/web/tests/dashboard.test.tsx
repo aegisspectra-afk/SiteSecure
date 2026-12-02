@@ -810,15 +810,15 @@ describe("OpsDashboard", () => {
         displayName="Ilya"
       />,
     );
-    // Phase 1B.3.1: calm once in Hero + compact signal row (not KPI cards / quote links).
+    // Command center: calm status in hero + persistent Attention Center empty rail.
     expect(screen.queryByText(he.opsOverviewKicker)).not.toBeInTheDocument();
     expect(screen.getByText(he.commandQuiet)).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: new RegExp(he.dashSignalAttention) })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: new RegExp(he.dashSignalAttention) })).toBeInTheDocument();
     expect(screen.getAllByText(he.dashSignalQuotes).length).toBeGreaterThan(0);
     expect(screen.getAllByText(he.todayTitle).length).toBeGreaterThan(0);
     expect(screen.queryByText(he.dashSignalPipeline)).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: he.commandTitle })).not.toBeInTheDocument();
-    expect(screen.queryByText(he.commandQuietBody)).not.toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: he.commandTitle })).toBeInTheDocument();
+    expect(screen.getByText(he.commandQuietBody)).toBeInTheDocument();
     expect(screen.queryByText(he.dashboardTitleShort)).not.toBeInTheDocument();
     expect(screen.getByTestId("dash-balance").getAttribute("href")).toContain("/app/analytics");
   });

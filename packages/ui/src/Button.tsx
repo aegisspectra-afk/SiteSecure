@@ -1,7 +1,6 @@
-import { LoaderCircle } from "lucide-react";
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cn } from "./cn";
-import { SPIN_CLASS } from "./Feedback";
+import { SiteSecureLoader } from "./SiteSecureLoader";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "pill" | "link";
 export type ButtonSize = "sm" | "md" | "lg";
@@ -84,12 +83,12 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     >
       {showLoadingLabel ? (
         <span className="inline-flex items-center justify-center gap-2 whitespace-nowrap">
-          <LoaderCircle className={cn("size-4 shrink-0", SPIN_CLASS)} aria-hidden />
+          <SiteSecureLoader size="small" tone="current" />
           <span>{loadingLabel}</span>
         </span>
       ) : (
         <>
-          {loading ? <LoaderCircle className={cn("absolute size-4 shrink-0", SPIN_CLASS)} aria-hidden /> : null}
+          {loading ? <SiteSecureLoader size="small" tone="current" className="absolute" /> : null}
           <span
             className={cn(
               "inline-flex items-center justify-center gap-2 whitespace-nowrap [&_svg]:size-4 [&_svg]:shrink-0",
@@ -143,7 +142,7 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(functio
       )}
       {...props}
     >
-      {loading ? <LoaderCircle className={SPIN_CLASS} aria-hidden /> : icon}
+      {loading ? <SiteSecureLoader size="small" tone="current" /> : icon}
     </button>
   );
 });

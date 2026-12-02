@@ -4,8 +4,10 @@ import { Navigate, createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AuthLayout } from "../components/AuthLayout";
 import { AuthFooter, AuthHydrateError, AuthLaunchScreen, onboardingSteps } from "../components/auth";
-import { OnboardingForm, type BusinessType } from "../components/OnboardingForm";
+import { OnboardingForm, type BusinessType, type CatalogChoice } from "../components/OnboardingForm";
 import { OnboardingSoloSetup } from "../components/OnboardingSoloSetup";
+import { SmartBusinessOnboarding } from "../components/SmartBusinessOnboarding";
+import { toBrandingNumberType } from "../lib/onboarding-business";
 import { he } from "../i18n/he";
 import {
   afterAuthPath,
@@ -48,6 +50,7 @@ function OnboardingPage() {
   const [editingWorkspaceDetails, setEditingWorkspaceDetails] = useState(false);
   const [entering, setEntering] = useState(false);
   const [setupStep, setSetupStep] = useState<"personalize" | "start_working">("personalize");
+  const [wizardStep, setWizardStep] = useState<"identity" | "operations" | "start">("identity");
   const [createdWorkspaceId, setCreatedWorkspaceId] = useState<string | null>(null);
   const email = user?.email ?? session?.email ?? null;
   const syncedIntentRef = useRef<string | null>(null);
@@ -110,7 +113,8 @@ function OnboardingPage() {
       .patchMe({ full_name: metaFullName, locale: "he" })
       .then(() => refresh())
       .catch(() => {
-        /* user can still enter name cleanly if offline */
+        // Soft sync only: profile step remains editable if offline.
+        syncedMetaNameRef.current = false;
       });
   }, [api, metaFullName, refresh, session, user]);
 
@@ -148,13 +152,14 @@ function OnboardingPage() {
     if (syncedIntentRef.current === sig) return;
     syncedIntentRef.current = sig;
     void api
-      .patchOnboardingDraft?.({
+      .patchOnboardingDraft({
         ...(intendedPlanKey ? { intended_plan_key: intendedPlanKey, intended_extra_seats: intendedExtraSeats } : {}),
         ...(needsCctvSync ? { preferences: { ...(draft?.preferences ?? {}), cctv_draft: liveCctv } } : {}),
         idempotency_key: idempotencyKeyRef.current ?? undefined,
       })
       .catch(() => {
-        /* non-fatal draft sync */
+        // Allow retry on next effect cycle; never claim this background sync succeeded.
+        syncedIntentRef.current = null;
       });
   }, [
     api,
@@ -236,16 +241,24 @@ function OnboardingPage() {
     !editingWorkspaceDetails &&
     !editingProfile;
 
-  const stepKey = inSetupPhase ? setupStep : profileDone ? "workspace" : "profile";
+  const stepKey = inSetupPhase
+    ? setupStep
+    : profileDone
+      ? wizardStep
+      : "profile";
   const heading = inSetupPhase
     ? setupStep === "start_working"
       ? he.onboardingStepStartWorking
       : he.onboardingStepPersonalize
     : created
       ? he.onboardingReadyTitle
-      : profileDone
-        ? he.onboardingWorkspaceHeading
-        : he.onboardingProfileHeading;
+      : !profileDone
+        ? he.onboardingProfileHeading
+        : wizardStep === "start"
+          ? "מתחילים לעבוד"
+          : wizardStep === "operations"
+            ? "התאמת סביבת העבודה"
+            : he.onboardingWorkspaceHeading;
 
   const intendedPlanNotice =
     intendedPlanKey && intendedPlanKey !== "free"
@@ -292,9 +305,14 @@ function OnboardingPage() {
           initialMetadata={activeMembership?.onboarding_metadata ?? null}
           initialDraft={draft}
           onStepChange={setSetupStep}
+          onProgressPersisted={() => void refresh()}
           onBackToWorkspace={() => {
             setEditingWorkspaceDetails(true);
-            void api.patchOnboardingDraft?.({ step: "workspace" }).catch(() => {});
+            void api
+              .patchOnboardingDraft({ step: "workspace" })
+              .catch((err) => {
+                setError(err instanceof Error ? err.message : he.onboardingDraftSaveFailed);
+              });
           }}
           onComplete={async (nextDest) => {
             trackActivationMilestone(setupWorkspaceId ?? createdWorkspaceId ?? null, "onboarding_completed", {
@@ -304,6 +322,371 @@ function OnboardingPage() {
             clearSoloOnboarding();
             await refresh();
             await enterSiteSecure(nextDest);
+          }}
+        />
+      ) : profileDone && !(created && !editingWorkspaceDetails) ? (
+        <SmartBusinessOnboarding
+          email={email}
+          initialWorkspaceName={createdName || draft?.workspace_name || ""}
+          initialBusinessType={(draft?.business_type as BusinessType | undefined) || ""}
+          initialSpecialties={
+            activeMembership?.onboarding_metadata?.specialties ?? draft?.specialties ?? []
+          }
+          initialTeamSize={String(
+            activeMembership?.onboarding_metadata?.team_size ?? draft?.team_size ?? "",
+          )}
+          initialCatalogChoice={
+            (activeMembership?.onboarding_metadata?.catalog_choice as CatalogChoice | undefined) ||
+            (draft?.catalog_choice as CatalogChoice | undefined) ||
+            ""
+          }
+          initialIntendedPlanKey={intendedPlanKey ?? ""}
+          initialOperations={
+            (
+              draft?.preferences?.smart_onboarding as
+                | { operations?: Record<string, unknown> }
+                | undefined
+            )?.operations ??
+            (
+              activeMembership?.onboarding_metadata?.preferences?.smart_onboarding as
+                | { operations?: Record<string, unknown> }
+                | undefined
+            )?.operations ??
+            null
+          }
+          initialStartFocus={
+            (
+              (
+                draft?.preferences?.smart_onboarding as
+                  | { start_focus?: string[] }
+                  | undefined
+              )?.start_focus ??
+              (
+                activeMembership?.onboarding_metadata?.preferences?.smart_onboarding as
+                  | { start_focus?: string[] }
+                  | undefined
+              )?.start_focus ??
+              []
+            ).filter((id): id is string => typeof id === "string")
+          }
+          intendedPlanNotice={intendedPlanNotice}
+          saveLaterFeedback={saveLaterFeedback}
+          loading={submitting}
+          error={error}
+          onWizardStepChange={setWizardStep}
+          onBackToProfile={() => {
+            setEditingProfile(true);
+            setSaveLaterFeedback(null);
+            void api.patchOnboardingDraft({ step: "profile" }).catch((err) => {
+              setError(err instanceof Error ? err.message : he.onboardingDraftSaveFailed);
+            });
+          }}
+          onSaveLater={async (draftInput) => {
+            setSubmitting(true);
+            setError(null);
+            setSaveLaterFeedback(null);
+            try {
+              await api.patchOnboardingDraft({
+                step: "workspace",
+                workspace_name: draftInput.name,
+                business_type: draftInput.businessType || undefined,
+                specialties: draftInput.specialties,
+                team_size: draftInput.teamSize,
+                catalog_choice: draftInput.catalogChoice || undefined,
+                intended_plan_key: draftInput.intendedPlanKey || intendedPlanKey || undefined,
+                intended_extra_seats: intendedExtraSeats,
+                idempotency_key: idempotencyKeyRef.current ?? undefined,
+                preferences: draftInput.answers
+                  ? {
+                      smart_onboarding: {
+                        ...draftInput.answers,
+                        start_focus: draftInput.startFocus ?? [],
+                      },
+                    }
+                  : undefined,
+              });
+              setSaveLaterFeedback(he.onboardingSaveLaterSaved);
+            } catch (err) {
+              setSaveLaterFeedback(null);
+              setError(err instanceof Error ? err.message : he.onboardingDraftSaveFailed);
+            } finally {
+              setSubmitting(false);
+            }
+          }}
+          onCreateWorkspace={async (payload) => {
+            if (submitting) return;
+            const {
+              name,
+              businessType,
+              specialties,
+              teamSize,
+              catalogChoice,
+              intendedPlanKey: chosenPlan,
+              startFocus,
+              accentColor,
+              includeVatDefault,
+              workFocus,
+              answers,
+              recommendationReasons,
+            } = payload;
+            setSubmitting(true);
+            setError(null);
+            setSaveLaterFeedback(null);
+            const planForMeta = chosenPlan || intendedPlanKey || "free";
+            const vatPercent = includeVatDefault ? 18 : 0;
+            const smartOnboardingPayload = {
+              ...answers,
+              start_focus: startFocus ?? [],
+            };
+            const prefs = {
+              smart_onboarding: smartOnboardingPayload,
+              accent_color: accentColor,
+              show_vat: includeVatDefault,
+              work_focus: workFocus,
+              catalog_choice: catalogChoice,
+              ui_step: "completed",
+            };
+            const smartMeta = {
+              // Wire step must be API-allowlisted; UI completion is preferences.ui_step.
+              step: "first_quote" as const,
+              catalog_choice: catalogChoice,
+              ...(specialties?.length ? { specialties } : {}),
+              ...(teamSize ? { team_size: teamSize } : {}),
+              intended_plan_key: planForMeta,
+              recommendation: {
+                plan_key: planForMeta,
+                reasons_he: recommendationReasons,
+              },
+              business_identity: {
+                legal_name: answers.identity.legalName || undefined,
+                registration_type: answers.identity.registrationType || undefined,
+                registration_number: answers.identity.registrationNumber || undefined,
+                owner_name: answers.identity.ownerName || undefined,
+                phone: answers.identity.phone || undefined,
+                email: answers.identity.email || undefined,
+                city: answers.identity.city || undefined,
+                address: answers.identity.address || undefined,
+                website: answers.identity.website || undefined,
+              },
+              operations: answers.operations,
+              needs: answers.needs,
+              goals: answers.goals,
+              start_focus: startFocus ?? [],
+              preferences: prefs,
+            };
+
+            async function applyBranding(workspaceId: string) {
+              const branding: Record<string, unknown> = {
+                companyName: name,
+                brandAccent: accentColor,
+                accentColor,
+              };
+              if (answers.identity.legalName) branding.legalName = answers.identity.legalName;
+              if (answers.identity.registrationNumber) {
+                branding.businessNumber = answers.identity.registrationNumber;
+                branding.businessNumberType = toBrandingNumberType(
+                  answers.identity.registrationType,
+                );
+              }
+              if (answers.identity.phone) branding.phone = answers.identity.phone;
+              if (answers.identity.email) branding.email = answers.identity.email;
+              if (answers.identity.address || answers.identity.city) {
+                branding.address = [answers.identity.address, answers.identity.city]
+                  .filter(Boolean)
+                  .join(", ");
+              }
+              if (answers.identity.website) {
+                const site = answers.identity.website.trim();
+                branding.website =
+                  site.startsWith("http://") || site.startsWith("https://")
+                    ? site
+                    : `https://${site}`;
+              }
+              await api.patchWorkspaceSettings(workspaceId, {
+                branding,
+                quotes: { show_vat: includeVatDefault },
+              });
+            }
+
+            async function completeAndEnter(workspaceId: string, workspaceName: string) {
+              await api.completeWorkspaceOnboarding(workspaceId, {
+                name: workspaceName,
+                business_type: businessType,
+                vat_percent: vatPercent,
+                timezone: "Asia/Jerusalem",
+                specialties,
+                team_size: teamSize,
+                // SoloSetup first-customer / first-quote are optional; skip so Dashboard is reachable.
+                skipped_steps: ["first_customer", "first_quote"],
+                preferences: prefs,
+              });
+              trackActivationMilestone(workspaceId, "onboarding_completed", {
+                plan_key: planForMeta,
+              });
+              clearSignupIntent();
+              clearSoloOnboarding();
+              setCreatedName(workspaceName);
+              setCreatedWorkspaceId(workspaceId);
+              setEditingWorkspaceDetails(false);
+              // Enter launch screen BEFORE created/ownerConfirmed so SoloSetup never mounts.
+              setEntering(true);
+              await refresh();
+              await enterSiteSecure();
+            }
+
+            try {
+              if (setupWorkspaceId) {
+                const updated = await api.patchWorkspaceOnboarding(setupWorkspaceId, {
+                  name,
+                  business_type: businessType,
+                  specialties,
+                  team_size: teamSize,
+                  step: "first_quote",
+                  preferences: prefs,
+                });
+                try {
+                  await api.patchWorkspace(updated.id, {
+                    timezone: "Asia/Jerusalem",
+                    vat_percent: vatPercent,
+                    business_type: businessType,
+                  });
+                } catch {
+                  /* vat/tz may already be set */
+                }
+                try {
+                  await applyBranding(updated.id);
+                } catch {
+                  /* branding can be completed in settings */
+                }
+                try {
+                  await api.patchOnboardingDraft({
+                    step: "first_quote",
+                    workspace_id: updated.id,
+                    workspace_name: updated.name ?? name,
+                    business_type: businessType,
+                    specialties,
+                    team_size: teamSize,
+                    catalog_choice: catalogChoice,
+                    intended_plan_key: planForMeta,
+                    preferences: prefs,
+                  });
+                } catch (draftErr) {
+                  setError(
+                    draftErr instanceof Error ? draftErr.message : he.onboardingDraftSavePartial,
+                  );
+                }
+                setCreatedIsBeta(Boolean(activeMembership?.is_beta));
+                await completeAndEnter(updated.id, updated.name ?? name);
+                return;
+              }
+
+              const idemKey = idempotencyKeyRef.current ?? createWorkspaceAttemptKey();
+              idempotencyKeyRef.current = idemKey;
+              const liveCctv = peekPublicCctvDraft();
+              const seedStarter = catalogChoice === "with_catalog";
+              const ws = await api.createWorkspace(
+                {
+                  name,
+                  business_type: businessType,
+                  onboarding: true,
+                  intended_plan_key: planForMeta,
+                  intended_extra_seats: intendedExtraSeats,
+                  seed_starter_catalog: seedStarter,
+                  onboarding_metadata: {
+                    ...smartMeta,
+                    ...(liveCctv
+                      ? {
+                          preferences: {
+                            ...prefs,
+                            cctv_draft: liveCctv,
+                          },
+                        }
+                      : { preferences: prefs }),
+                  },
+                },
+                { idempotencyKey: idemKey },
+              );
+              setCreatedIsBeta(Boolean(ws.is_beta));
+              trackActivationMilestone(ws.id, "workspace_created", {
+                plan_key: planForMeta,
+                extra_seats: intendedExtraSeats,
+              });
+              try {
+                await api.patchWorkspace(ws.id, {
+                  timezone: "Asia/Jerusalem",
+                  vat_percent: vatPercent,
+                  business_type: businessType,
+                });
+              } catch {
+                /* defaults optional before complete */
+              }
+              try {
+                await applyBranding(ws.id);
+              } catch {
+                /* branding can be completed in settings */
+              }
+              try {
+                await api.patchOnboardingDraft({
+                  step: "first_quote",
+                  workspace_id: ws.id,
+                  workspace_name: ws.name ?? name,
+                  business_type: businessType,
+                  specialties,
+                  team_size: teamSize,
+                  catalog_choice: catalogChoice,
+                  intended_plan_key: planForMeta,
+                  intended_extra_seats: intendedExtraSeats,
+                  idempotency_key: idemKey,
+                  preferences: prefs,
+                });
+              } catch (draftErr) {
+                setError(
+                  draftErr instanceof Error ? draftErr.message : he.onboardingDraftSavePartial,
+                );
+              }
+              const hydrated = await refresh();
+              const role = hydrated?.memberships[0]?.role_key;
+              if (role !== "owner") {
+                setOwnerConfirmed(false);
+                setCreated(true);
+                setCreatedName(ws.name ?? name);
+                setCreatedWorkspaceId(ws.id);
+                setError(he.onboardingOwnerRoleMissing);
+                return;
+              }
+              await completeAndEnter(ws.id, ws.name ?? name);
+              return;
+            } catch (err) {
+              const hydrated = await refresh();
+              const m = hydrated?.memberships[0];
+              if (hydrated?.has_workspace && m?.role_key === "owner") {
+                setCreatedName(m.workspace_name || name);
+                setCreatedWorkspaceId(m.workspace_id);
+                setCreatedIsBeta(Boolean(m.is_beta));
+                setEditingWorkspaceDetails(false);
+                // Prefer completing into Dashboard when create partially succeeded.
+                try {
+                  await completeAndEnter(m.workspace_id, m.workspace_name || name);
+                  return;
+                } catch {
+                  setOwnerConfirmed(true);
+                  setCreated(true);
+                  const code = err instanceof ApiClientError ? err.code : "";
+                  setError(
+                    code === "WORKSPACE_PRODUCT_DEFAULTS_FAILED" ||
+                      code === "PRODUCT_DEFAULTS_UNAVAILABLE"
+                      ? he.onboardingWorkspaceCreatedDefaultsFailed
+                      : he.onboardingWorkspaceCreatedPartial,
+                  );
+                  return;
+                }
+              }
+              setCreated(false);
+              setOwnerConfirmed(false);
+              setError(err instanceof Error ? err.message : he.sessionError);
+            } finally {
+              setSubmitting(false);
+            }
           }}
         />
       ) : (
@@ -316,59 +699,17 @@ function OnboardingPage() {
           ownerConfirmed={ownerConfirmed}
           initialFullName={effectiveFullName}
           initialWorkspaceName={createdName || draft?.workspace_name || ""}
-          initialBusinessType={(draft?.business_type as BusinessType | undefined) || ""}
-          initialSpecialties={
-            activeMembership?.onboarding_metadata?.specialties ?? draft?.specialties ?? []
-          }
-          initialTeamSize={
-            String(activeMembership?.onboarding_metadata?.team_size ?? draft?.team_size ?? "")
-          }
           intendedPlanNotice={intendedPlanNotice}
           saveLaterFeedback={saveLaterFeedback}
           loading={submitting}
           error={error}
-          onBackToProfile={
-            profileDone && !setupWorkspaceId
-              ? () => {
-                  setEditingProfile(true);
-                  setSaveLaterFeedback(null);
-                  void api.patchOnboardingDraft?.({ step: "profile" }).catch(() => {});
-                }
-              : undefined
-          }
-          onSaveLater={async (draftInput) => {
-            setSubmitting(true);
-            setError(null);
-            setSaveLaterFeedback(null);
-            try {
-              if (draftInput.fullName && draftInput.fullName.length >= 2) {
-                await api.patchMe({ full_name: draftInput.fullName, locale: "he" });
-              }
-              await api.patchOnboardingDraft?.({
-                step: profileDone ? "workspace" : "profile",
-                full_name: draftInput.fullName,
-                workspace_name: draftInput.name,
-                business_type: draftInput.businessType || undefined,
-                specialties: draftInput.specialties,
-                team_size: draftInput.teamSize,
-                intended_plan_key: intendedPlanKey ?? undefined,
-                intended_extra_seats: intendedExtraSeats,
-                idempotency_key: idempotencyKeyRef.current ?? undefined,
-              });
-              setSaveLaterFeedback(he.onboardingSaveLaterSaved);
-            } catch (err) {
-              setError(err instanceof Error ? err.message : he.sessionError);
-            } finally {
-              setSubmitting(false);
-            }
-          }}
           onSaveProfile={async (fullName) => {
             setSubmitting(true);
             setError(null);
             setSaveLaterFeedback(null);
             try {
               await api.patchMe({ full_name: fullName, locale: "he" });
-              await api.patchOnboardingDraft?.({
+              await api.patchOnboardingDraft({
                 step: "workspace",
                 full_name: fullName,
                 intended_plan_key: intendedPlanKey ?? undefined,
@@ -378,127 +719,13 @@ function OnboardingPage() {
               setEditingProfile(false);
               await refresh();
             } catch (err) {
-              setError(err instanceof Error ? err.message : he.sessionError);
+              setError(err instanceof Error ? err.message : he.onboardingDraftSaveFailed);
             } finally {
               setSubmitting(false);
             }
           }}
-          onCreateWorkspace={async ({ name, businessType, specialties, teamSize }) => {
-            if (submitting) return;
-            setSubmitting(true);
-            setError(null);
-            setSaveLaterFeedback(null);
-            try {
-              // If user returned from setup via Back, update the existing incomplete workspace rather than creating a second one.
-              if (setupWorkspaceId) {
-                const updated = await api.patchWorkspaceOnboarding(setupWorkspaceId, {
-                  name,
-                  business_type: businessType,
-                  specialties,
-                  team_size: teamSize,
-                  step: "business_vat",
-                });
-                await api.patchOnboardingDraft?.({
-                  step: "business_vat",
-                  workspace_id: updated.id,
-                  workspace_name: updated.name ?? name,
-                  business_type: businessType,
-                  specialties,
-                  team_size: teamSize,
-                });
-                setCreatedName(updated.name ?? name);
-                setCreatedWorkspaceId(updated.id);
-                setEditingWorkspaceDetails(false);
-                setOwnerConfirmed(true);
-                setCreated(true);
-                await refresh();
-                return;
-              }
-
-              const idemKey = idempotencyKeyRef.current ?? createWorkspaceAttemptKey();
-              idempotencyKeyRef.current = idemKey;
-              const liveCctv = peekPublicCctvDraft();
-              const ws = await api.createWorkspace(
-                {
-                  name,
-                  business_type: businessType,
-                  onboarding: true,
-                  intended_plan_key: intendedPlanKey ?? undefined,
-                  intended_extra_seats: intendedExtraSeats,
-                  onboarding_metadata: {
-                    step: "business_vat",
-                    ...(specialties?.length ? { specialties } : {}),
-                    ...(teamSize ? { team_size: teamSize } : {}),
-                    ...(liveCctv ? { preferences: { cctv_draft: liveCctv } } : {}),
-                  },
-                },
-                { idempotencyKey: idemKey },
-              );
-              setCreatedName(ws.name ?? name);
-              setCreatedWorkspaceId(ws.id);
-              setCreatedIsBeta(Boolean(ws.is_beta));
-              setEditingWorkspaceDetails(false);
-              trackActivationMilestone(ws.id, "workspace_created", {
-                plan_key: intendedPlanKey ?? "free",
-                extra_seats: intendedExtraSeats,
-              });
-              try {
-                await api.patchWorkspace(ws.id, {
-                  timezone: "Asia/Jerusalem",
-                  vat_percent: 18,
-                  business_type: businessType,
-                });
-              } catch {
-                // Workspace exists; timezone/VAT defaults still apply.
-              }
-              await api.patchOnboardingDraft?.({
-                step: "business_vat",
-                workspace_id: ws.id,
-                workspace_name: ws.name ?? name,
-                business_type: businessType,
-                specialties,
-                team_size: teamSize,
-                intended_plan_key: intendedPlanKey ?? undefined,
-                intended_extra_seats: intendedExtraSeats,
-                idempotency_key: idemKey,
-              });
-              const hydrated = await refresh();
-              const role = hydrated?.memberships[0]?.role_key;
-              if (role !== "owner") {
-                setOwnerConfirmed(false);
-                setCreated(true);
-                setError(he.onboardingOwnerRoleMissing);
-                return;
-              }
-              setOwnerConfirmed(true);
-              setCreated(true);
-              return;
-            } catch (err) {
-              // Workspace may already exist if defaults seed failed or request timed out after commit.
-              const hydrated = await refresh();
-              const m = hydrated?.memberships[0];
-              if (hydrated?.has_workspace && m?.role_key === "owner") {
-                setCreatedName(m.workspace_name || name);
-                setCreatedWorkspaceId(m.workspace_id);
-                setCreatedIsBeta(Boolean(m.is_beta));
-                setEditingWorkspaceDetails(false);
-                setOwnerConfirmed(true);
-                setCreated(true);
-                const code = err instanceof ApiClientError ? err.code : "";
-                setError(
-                  code === "WORKSPACE_PRODUCT_DEFAULTS_FAILED" || code === "PRODUCT_DEFAULTS_UNAVAILABLE"
-                    ? he.onboardingWorkspaceCreatedDefaultsFailed
-                    : he.onboardingWorkspaceCreatedPartial,
-                );
-                return;
-              }
-              // Total failure: stay on create form (do not show ready/success).
-              setCreated(false);
-              setOwnerConfirmed(false);
-              setError(err instanceof Error ? err.message : he.sessionError);
-            } finally {
-              setSubmitting(false);
-            }
+          onCreateWorkspace={async () => {
+            /* workspace create handled by SmartBusinessOnboarding */
           }}
           onEnter={() => {
             void enterSiteSecure();

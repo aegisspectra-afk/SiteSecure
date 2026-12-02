@@ -33,7 +33,7 @@ function useDayPeriod(): DayPeriod {
   return period;
 }
 
-type Signal = { key: string; value: number; label: string };
+type Signal = { key: string; value: number; label: string; href?: string };
 
 const tileClass = "flex min-h-[5.5rem] min-w-0 flex-col justify-between gap-2 rounded-[var(--radius-panel)] border bg-bg-1 p-4";
 
@@ -42,19 +42,28 @@ function SignalTile({ signal }: { signal: Signal }) {
   const body = (
     <>
       <span className={cn("text-body-sm", warn ? "font-medium text-warning" : "text-fg-muted")}>{signal.label}</span>
-      <span className="text-h2 tabular-nums text-fg">{signal.value}</span>
+      <span className="text-h2 tabular-nums text-fg" aria-hidden>
+        {signal.value}
+      </span>
+      <span className="sr-only">
+        {signal.label}: {signal.value}
+      </span>
     </>
   );
-  if (warn) {
+  const className = cn(
+    tileClass,
+    warn
+      ? "border-[color-mix(in_srgb,var(--color-warning)_40%,var(--color-border))] no-underline transition-colors duration-[var(--duration-fast)] hover:bg-warning-subtle"
+      : "border-border no-underline transition-colors duration-[var(--duration-fast)] hover:bg-bg-muted",
+    "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
+  );
+  if (signal.href) {
     return (
       <a
-        href="#command-attention"
+        href={signal.href}
         data-testid={`dash-signal-${signal.key}`}
-        className={cn(
-          tileClass,
-          "border-[color-mix(in_srgb,var(--color-warning)_40%,var(--color-border))] no-underline transition-colors duration-[var(--duration-fast)] hover:bg-warning-subtle",
-          "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus",
-        )}
+        className={className}
+        aria-label={`${signal.label}: ${signal.value}`}
       >
         {body}
       </a>
@@ -118,7 +127,7 @@ export function DashboardCommandHero({
     ? he.dashboardFirstTimeWelcome
     : isQuiet
       ? he.commandQuiet
-      : he.commandHeaderAttention(attentionCount);
+      : he.dashboardStatusBusy(attentionCount, todayCount);
   const showBalance = Boolean(showQuotes && summary);
 
   const signals: Signal[] = [];
@@ -126,12 +135,23 @@ export function DashboardCommandHero({
     key: "attention",
     value: attentionCount,
     label: he.dashSignalAttention,
+    href: "#command-attention",
   });
   if (showToday) {
-    signals.push({ key: "today", value: todayCount, label: he.todayTitle });
+    signals.push({
+      key: "today",
+      value: todayCount,
+      label: he.todayTitle,
+      href: "#dash-today-anchor",
+    });
   }
   if (showQuotes) {
-    signals.push({ key: "quotes", value: quotesOpen, label: he.dashSignalQuotes });
+    signals.push({
+      key: "quotes",
+      value: quotesOpen,
+      label: he.dashSignalQuotes,
+      href: "/app/quotes",
+    });
   }
   const signalRow = signals.slice(0, 3);
 
@@ -161,10 +181,11 @@ export function DashboardCommandHero({
             </>
           ) : null}
         </h1>
-        {activationMode || isQuiet ? (
-          <p className="max-w-2xl text-body text-fg-muted" role="status">
-            {statusLine}
-          </p>
+        <p className="max-w-2xl text-body text-fg-muted" role="status" data-testid="dash-status-line">
+          {statusLine}
+        </p>
+        {!activationMode && isQuiet ? (
+          <p className="max-w-2xl text-body-sm text-fg-muted">{he.dashboardStatusLead}</p>
         ) : null}
       </div>
 

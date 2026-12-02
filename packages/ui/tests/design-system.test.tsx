@@ -86,28 +86,38 @@ describe("Button link variant", () => {
   });
 });
 
-describe("Spinner reduced motion", () => {
-  it("spins normally and stops under prefers-reduced-motion", () => {
+describe("Spinner (branded SiteSecureLoader)", () => {
+  it("renders the branded loader as a decorative mark by default", () => {
     const { container } = render(<Spinner />);
     const svg = container.querySelector("svg");
-    expect(svg?.getAttribute("class")).toContain("animate-spin");
-    expect(svg?.getAttribute("class")).toContain("motion-reduce:animate-none");
+    expect(svg?.getAttribute("class")).toContain("ss-loader");
+    expect(svg?.getAttribute("class")).toContain("size-5");
     expect(svg).toHaveAttribute("aria-hidden", "true");
+    expect(container.querySelector("[role='status']")).toBeNull();
   });
 
-  it("stays announced and visible (static arc glyph) when labelled", () => {
+  it("keeps the sm / md / lg size API", () => {
+    const { container, rerender } = render(<Spinner size="sm" />);
+    expect(container.querySelector("svg")?.getAttribute("class")).toContain("size-4");
+    rerender(<Spinner size="lg" />);
+    expect(container.querySelector("svg")?.getAttribute("class")).toContain("size-8");
+  });
+
+  it("stays announced (once) when labelled", () => {
     render(<Spinner label="טוען נתונים" />);
     expect(screen.getByRole("status")).toHaveTextContent("טוען נתונים");
-    expect(screen.getByRole("status").querySelector("svg")?.getAttribute("class")).toContain("motion-reduce:animate-none");
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    expect(screen.getByRole("status").querySelector("svg")).toHaveAttribute("aria-hidden", "true");
   });
 
-  it("uses the same rule for Button and IconButton loaders", () => {
+  it("uses the same branded loader for Button and IconButton loading", () => {
     const { container, rerender } = render(<Button loading>שמירה</Button>);
-    expect(container.querySelector("svg")?.getAttribute("class")).toContain("motion-reduce:animate-none");
+    expect(container.querySelector("svg")?.getAttribute("class")).toContain("ss-loader");
     rerender(<Button loading loadingLabel="שומר…">שמירה</Button>);
-    expect(container.querySelector("svg")?.getAttribute("class")).toContain("motion-reduce:animate-none");
+    expect(container.querySelector("svg")?.getAttribute("class")).toContain("ss-loader");
     rerender(<IconButton label="רענון" icon={<svg />} loading />);
-    expect(container.querySelector("svg")?.getAttribute("class")).toContain("motion-reduce:animate-none");
+    expect(container.querySelector("svg")?.getAttribute("class")).toContain("ss-loader");
+    expect(container.querySelectorAll("svg")).toHaveLength(1);
     expect(container.querySelector("button")).toHaveAttribute("aria-busy", "true");
   });
 });

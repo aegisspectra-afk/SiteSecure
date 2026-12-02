@@ -3,12 +3,10 @@ import { he } from "../../i18n/he";
 
 export function AuthHeader({
   kicker,
-  stepOf,
   title,
   description,
 }: {
   kicker?: string;
-  stepOf?: string;
   title: string;
   description?: string;
 }) {
@@ -25,15 +23,9 @@ export function AuthHeader({
         <p className="text-caption text-fg-muted">{he.authPlatformLabel}</p>
       </div>
       <div className="flex flex-col gap-2">
-        {kicker || stepOf ? (
+        {kicker ? (
           <p className="flex flex-wrap items-center gap-x-2 text-label">
-            {kicker ? <span className="font-semibold text-info">{kicker}</span> : null}
-            {kicker && stepOf ? (
-              <span className="text-fg-subtle" aria-hidden>
-                ·
-              </span>
-            ) : null}
-            {stepOf ? <span className="text-fg-muted">{stepOf}</span> : null}
+            <span className="font-semibold text-info">{kicker}</span>
           </p>
         ) : null}
         <h1 className="text-h1 text-balance text-fg">{title}</h1>

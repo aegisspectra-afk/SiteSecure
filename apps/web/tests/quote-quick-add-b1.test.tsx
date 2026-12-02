@@ -19,6 +19,8 @@ function renderQuickAdd(props: Partial<ComponentProps<typeof QuoteQuickAdd>> = {
       canSystem={props.canSystem ?? true}
       catalogKind={props.catalogKind ?? null}
       catalogLoading={props.catalogLoading}
+      catalogEmpty={props.catalogEmpty}
+      onOpenCatalog={props.onOpenCatalog}
     />,
   );
   const dialog = screen.getByRole("dialog", { name: he.cpqQuickAddTitle });
@@ -112,5 +114,24 @@ describe("B1 QuoteQuickAdd catalog-first", () => {
     fireEvent.keyDown(window, { key: "ArrowDown" });
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("empty catalog shows a clear CTA without sample products", () => {
+    const onClose = vi.fn();
+    const onOpenCatalog = vi.fn();
+    const { dialog } = renderQuickAdd({
+      catalogEmpty: true,
+      onClose,
+      onOpenCatalog,
+      catalogResults: [],
+      recentResults: [],
+    });
+    expect(within(dialog).getByTestId("cpq-quick-add-catalog-empty")).toHaveTextContent(
+      he.cpqQuickAddCatalogEmptyTitle,
+    );
+    expect(within(dialog).getByText(he.cpqQuickAddFree)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByTestId("cpq-quick-add-catalog-empty-cta"));
+    expect(onClose).toHaveBeenCalled();
+    expect(onOpenCatalog).toHaveBeenCalled();
   });
 });

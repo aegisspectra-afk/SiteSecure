@@ -12,6 +12,7 @@ import {
   previousSoloOnboardingStep,
   resolveInitialSoloOnboardingStep,
   toWireOnboardingStep,
+  toWireSkippedSteps,
   type SoloOnboardingStepId,
 } from "../lib/onboarding-solo";
 import { peekPublicCctvDraft } from "../lib/public-cctv-draft";
@@ -23,12 +24,12 @@ import { LottieAnimation } from "./lottie/LottieAnimation";
 const legendClass = "mb-2 text-label text-fg";
 
 const ACCENT_PRESETS = [
-  { id: "blue", label: "כחול טכני", hex: "#0b6bcb" },
-  { id: "slate", label: "צפחה", hex: "#1e293b" },
-  { id: "emerald", label: "ירוק שטח", hex: "#047857" },
-  { id: "amber", label: "כתום הנדסי", hex: "#c2410c" },
-  { id: "indigo", label: "כחול־סגול", hex: "#4f46e5" },
-  { id: "crimson", label: "בורדו", hex: "#9f1239" },
+  { id: "blue", label: "כחול", hex: "#0b6bcb" },
+  { id: "slate", label: "אפור", hex: "#1e293b" },
+  { id: "emerald", label: "ירוק", hex: "#047857" },
+  { id: "amber", label: "כתום", hex: "#c2410c" },
+  { id: "crimson", label: "אדום", hex: "#9f1239" },
+  { id: "indigo", label: "סגול", hex: "#4f46e5" },
 ] as const;
 
 const WORK_FOCUS_OPTIONS = [
@@ -59,6 +60,7 @@ export function OnboardingSoloSetup({
   initialDraft = null,
   onStepChange,
   onBackToWorkspace,
+  onProgressPersisted,
   onComplete,
 }: {
   api: ApiClient;
@@ -68,6 +70,8 @@ export function OnboardingSoloSetup({
   initialDraft?: OnboardingDraft | null;
   onStepChange?: (step: SoloOnboardingStepId) => void;
   onBackToWorkspace?: () => void;
+  /** Optional session refresh after a successful step persist (for resume-after-refresh). */
+  onProgressPersisted?: () => void | Promise<void>;
   onComplete: (nextDest?: string) => void | Promise<void>;
 }) {
   const [step, setStep] = useState<SoloOnboardingStepId>(() =>
@@ -107,7 +111,6 @@ export function OnboardingSoloSetup({
     const fromDraft = initialDraft?.skipped_steps ?? [];
     return Array.from(new Set([...fromMeta, ...fromDraft]));
   });
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -137,68 +140,90 @@ export function OnboardingSoloSetup({
       first_quote_id?: string;
       skipped_steps?: string[];
     } = {},
-  ) {
+  ): Promise<{ workspaceOk: boolean; draftOk: boolean }> {
     const wireStep = toWireOnboardingStep(nextStep);
     const prefs = buildPreferences(nextStep);
+    const wireSkipped = toWireSkippedSteps(extra.skipped_steps);
+    let workspaceOk = false;
+    let draftOk = false;
+    let lastError: unknown = null;
+
     try {
-      await api.patchWorkspaceOnboarding?.(workspaceId, {
+      await api.patchWorkspaceOnboarding(workspaceId, {
         step: wireStep,
         name: businessTitle,
         vat_percent: extra.vat_percent,
         first_customer_id: extra.first_customer_id,
         first_quote_id: extra.first_quote_id,
-        skipped_steps: extra.skipped_steps,
+        ...(wireSkipped.length ? { skipped_steps: wireSkipped } : {}),
         preferences: prefs,
       });
-    } catch {
-      /* non-fatal workspace onboarding patch */
+      workspaceOk = true;
+    } catch (err) {
+      lastError = err;
     }
+
     try {
-      await api.patchOnboardingDraft?.({
+      await api.patchOnboardingDraft({
         step: wireStep,
         workspace_id: workspaceId,
         workspace_name: businessTitle,
         vat_percent: extra.vat_percent,
         customer_id: extra.first_customer_id ?? customerId ?? undefined,
-        skipped_steps: extra.skipped_steps,
+        ...(wireSkipped.length ? { skipped_steps: wireSkipped } : {}),
         preferences: prefs,
       });
-    } catch {
-      /* non-fatal draft fallback */
+      draftOk = true;
+    } catch (err) {
+      lastError = err;
     }
+
+    if (!workspaceOk && !draftOk) {
+      if (lastError instanceof Error) throw lastError;
+      throw new Error(he.onboardingDraftSaveFailed);
+    }
+
+    return { workspaceOk, draftOk };
   }
 
   async function goBack() {
+    if (loading) return;
     const prev = previousSoloOnboardingStep(step);
     if (!prev) {
       onBackToWorkspace?.();
       return;
     }
     setError(null);
-    setSavedNotice(null);
+    // Keep local preferences; only move the UI step back.
     setStep(prev);
-    await persistServerProgress(prev, { skipped_steps: skippedSteps });
+    try {
+      const result = await persistServerProgress(prev, { skipped_steps: skippedSteps });
+      if (!result.workspaceOk || !result.draftOk) {
+        setError(he.onboardingDraftSavePartial);
+      }
+    } catch (err) {
+      setError(err instanceof ApiClientError || err instanceof Error ? err.message : he.onboardingDraftSaveFailed);
+    }
   }
 
   async function skipPersonalize() {
-    setError(null);
-    setSavedNotice(null);
-    const updatedSkipped = Array.from(new Set([...skippedSteps, "personalize"]));
-    setSkippedSteps(updatedSkipped);
-    setStep("start_working");
-    await persistServerProgress("start_working", { skipped_steps: updatedSkipped });
-  }
-
-  async function saveAndContinueLater() {
+    if (loading) return;
     setLoading(true);
     setError(null);
-    setSavedNotice(null);
+    const updatedSkipped = Array.from(new Set([...skippedSteps, "personalize"]));
     try {
-      await persistServerProgress(step, {
+      const result = await persistServerProgress("start_working", {
         vat_percent: includeVatDefault ? 18 : 0,
-        skipped_steps: skippedSteps,
+        skipped_steps: updatedSkipped,
       });
-      setSavedNotice(he.onboardingSaveLaterSaved);
+      setSkippedSteps(updatedSkipped);
+      setStep("start_working");
+      if (!result.workspaceOk || !result.draftOk) {
+        setError(he.onboardingDraftSavePartial);
+      }
+      await onProgressPersisted?.();
+    } catch (err) {
+      setError(err instanceof ApiClientError || err instanceof Error ? err.message : he.onboardingDraftSaveFailed);
     } finally {
       setLoading(false);
     }
@@ -206,39 +231,48 @@ export function OnboardingSoloSetup({
 
   async function savePersonalization(e: FormEvent) {
     e.preventDefault();
+    if (loading) return;
     setLoading(true);
     setError(null);
-    setSavedNotice(null);
     const vatPercent = includeVatDefault ? 18 : 0;
     try {
-      await api.patchWorkspace(workspaceId, {
-        name: businessTitle,
+      try {
+        await api.patchWorkspace(workspaceId, {
+          name: businessTitle,
+          vat_percent: vatPercent,
+          timezone: "Asia/Jerusalem",
+        });
+        await api.patchWorkspaceSettings(workspaceId, {
+          branding: { accentColor },
+          quotes: { show_vat: includeVatDefault },
+        });
+      } catch {
+        // Branding defaults remain valid if settings patch fails transiently.
+      }
+      const cleanedSkipped = skippedSteps.filter((s) => s !== "personalize");
+      const result = await persistServerProgress("start_working", {
         vat_percent: vatPercent,
-        timezone: "Asia/Jerusalem",
+        skipped_steps: cleanedSkipped,
       });
-      await api.patchWorkspaceSettings(workspaceId, {
-        branding: { accentColor },
-        quotes: { show_vat: includeVatDefault },
-      });
-    } catch {
-      // Non-fatal: defaults remain valid even if branding settings call fails transiently
+      setSkippedSteps(cleanedSkipped);
+      setStep("start_working");
+      if (!result.workspaceOk || !result.draftOk) {
+        setError(he.onboardingDraftSavePartial);
+      }
+      await onProgressPersisted?.();
+    } catch (err) {
+      setError(err instanceof ApiClientError || err instanceof Error ? err.message : he.onboardingDraftSaveFailed);
+    } finally {
+      setLoading(false);
     }
-    const cleanedSkipped = skippedSteps.filter((s) => s !== "personalize");
-    setSkippedSteps(cleanedSkipped);
-    await persistServerProgress("start_working", {
-      vat_percent: vatPercent,
-      skipped_steps: cleanedSkipped,
-    });
-    setStep("start_working");
-    setLoading(false);
   }
 
   async function finalizeWorkspaceOnboarding(finalSkipped: string[], nextDest?: string) {
-    await api.completeWorkspaceOnboarding?.(workspaceId, {
+    await api.completeWorkspaceOnboarding(workspaceId, {
       name: businessTitle,
       vat_percent: includeVatDefault ? 18 : 0,
       timezone: "Asia/Jerusalem",
-      skipped_steps: finalSkipped,
+      skipped_steps: toWireSkippedSteps(finalSkipped),
       preferences: buildPreferences("start_working"),
     });
     clearSoloOnboarding();
@@ -254,7 +288,6 @@ export function OnboardingSoloSetup({
     }
     setLoading(true);
     setError(null);
-    setSavedNotice(null);
     try {
       const row = await api.createCustomer(workspaceId, {
         display_name: customerName.trim(),
@@ -279,7 +312,6 @@ export function OnboardingSoloSetup({
   async function handleStartFirstQuote() {
     setLoading(true);
     setError(null);
-    setSavedNotice(null);
     try {
       const quoteTitle = cctvDraft
         ? `הצעת מחיר — מערכת מצלמות (${cctvDraft.camera_count} מצלמות)`
@@ -354,11 +386,6 @@ export function OnboardingSoloSetup({
   return (
     <div className="flex flex-col gap-5" data-testid="onboarding-solo-setup">
       {error ? <AuthAlert>{error}</AuthAlert> : null}
-      {savedNotice ? (
-        <div data-testid="onboarding-setup-saved-later">
-          <Alert tone="success">{savedNotice}</Alert>
-        </div>
-      ) : null}
 
       {step === "personalize" ? (
         <AuthForm onSubmit={savePersonalization} className="gap-6">
@@ -438,8 +465,15 @@ export function OnboardingSoloSetup({
           </div>
 
           <div className="flex flex-col gap-2">
-            <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
-              שמירה והמשך
+            <Button
+              type="submit"
+              variant="primary"
+              size="lg"
+              loading={loading}
+              className="w-full"
+              data-testid="onboarding-personalize-continue"
+            >
+              {he.onboardingSaveContinue}
             </Button>
             <Button
               type="button"
@@ -598,7 +632,7 @@ export function OnboardingSoloSetup({
         </div>
       ) : null}
 
-      <div className="flex flex-col gap-2 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
+      <div className="border-t border-border pt-4">
         <Button
           type="button"
           variant="secondary"
@@ -608,16 +642,6 @@ export function OnboardingSoloSetup({
           onClick={() => void goBack()}
         >
           {he.onboardingBack}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          className="w-full sm:w-auto"
-          data-testid="onboarding-setup-save-later"
-          disabled={loading}
-          onClick={() => void saveAndContinueLater()}
-        >
-          {he.onboardingSaveLater}
         </Button>
       </div>
     </div>

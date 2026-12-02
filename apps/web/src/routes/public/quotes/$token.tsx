@@ -1,7 +1,7 @@
 import { Button, ErrorState, Input, LoadingBlock, Textarea } from "@site-secure/ui";
 import type { PublicQuote } from "@site-secure/api-client";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { LottieAnimation } from "../../../components/lottie";
 import { QuoteDocument } from "../../../components/quotes/document/QuoteDocument";
@@ -37,8 +37,18 @@ function CustomerQuoteExperience() {
   const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
   const [chosenAlternativeId, setChosenAlternativeId] = useState<string | null>(null);
   const [showReject, setShowReject] = useState(false);
+  const [portalOfferDismissed, setPortalOfferDismissed] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
+
+  function openRequestChanges() {
+    setShowReject(true);
+    setStep("review");
+    setReason(he.quotePublicRejectReasons.find((r) => r.includes("שינויים")) || "צריך שינויים בהיקף");
+    window.setTimeout(() => {
+      document.getElementById("cqx-reason")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 50);
+  }
 
   const query = useQuery({
     queryKey: ["public-quote", token],
@@ -75,7 +85,7 @@ function CustomerQuoteExperience() {
       }
       return api.approvePublicQuote(token, {
         name: name.trim() || undefined,
-        terms_accepted: true,
+        terms_accepted: termsAccepted,
         signature_data_url: signatureDataUrl || undefined,
         chosen_alternative_id: chosenAlternativeId || undefined,
         user_agent: typeof navigator !== "undefined" ? navigator.userAgent : undefined,
@@ -156,7 +166,15 @@ function CustomerQuoteExperience() {
   return (
     <div className="cqx-portal cqx-document public-root min-h-dvh" dir="rtl" data-testid="public-quote-page">
       {showSuccess ? (
-        <SuccessPanel quote={quote} onDownloadPdf={() => void downloadPdf()} pdfBusy={pdfBusy} />
+        <SuccessPanel
+          quote={quote}
+          token={token}
+          api={api}
+          onDownloadPdf={() => void downloadPdf()}
+          pdfBusy={pdfBusy}
+          portalOfferDismissed={portalOfferDismissed}
+          onDismissPortalOffer={() => setPortalOfferDismissed(true)}
+        />
       ) : (
         <>
           <main className="cqx-main">
@@ -345,9 +363,14 @@ function CustomerQuoteExperience() {
                 </Button>
               </div>
               {quote.can_reject ? (
-                <button type="button" className="cqx-reject-link" onClick={() => setShowReject(true)}>
-                  {he.quotePublicReject}
-                </button>
+                <div className="cqx-sticky-secondary">
+                  <button type="button" className="cqx-reject-link" onClick={() => openRequestChanges()}>
+                    {he.cqxRequestChanges}
+                  </button>
+                  <button type="button" className="cqx-reject-link" onClick={() => setShowReject(true)}>
+                    {he.quotePublicReject}
+                  </button>
+                </div>
               ) : null}
             </div>
           ) : null}
@@ -372,15 +395,52 @@ function CustomerQuoteExperience() {
 
 function SuccessPanel({
   quote,
+  token,
+  api,
   onDownloadPdf,
   pdfBusy,
+  portalOfferDismissed,
+  onDismissPortalOffer,
 }: {
   quote: PublicQuote;
+  token: string;
+  api: ReturnType<typeof useSession>["api"];
   onDownloadPdf: () => void;
   pdfBusy: boolean;
+  portalOfferDismissed: boolean;
+  onDismissPortalOffer: () => void;
 }) {
+  const navigate = useNavigate();
+  const [offerBusy, setOfferBusy] = useState(false);
+  const [offerError, setOfferError] = useState<string | null>(null);
   const approvedAt = formatDay(quote.approved_at);
   const signer = quote.approved_name || "—";
+
+  async function startPortalAccount() {
+    setOfferBusy(true);
+    setOfferError(null);
+    try {
+      const offer = await api.requestPublicPortalOffer(token);
+      if (!offer.available) {
+        setOfferError(he.portalOfferUnavailable);
+        return;
+      }
+      if (offer.mode === "invite" && offer.invite_path) {
+        window.location.assign(offer.invite_path);
+        return;
+      }
+      if (offer.mode === "otp" && offer.phone) {
+        await navigate({ to: "/portal/login", search: { phone: offer.phone } });
+        return;
+      }
+      await navigate({ to: "/portal/login" });
+    } catch {
+      setOfferError(he.portalOfferUnavailable);
+    } finally {
+      setOfferBusy(false);
+    }
+  }
+
   return (
     <main className="cqx-success">
       <LottieAnimation name="success" size={88} />
@@ -402,13 +462,25 @@ function SuccessPanel({
       </dl>
       <div className="cqx-success-actions">
         <Button loading={pdfBusy} onClick={onDownloadPdf}>
-          {he.cqxDownloadQuote}
-        </Button>
-        <Button variant="secondary" loading={pdfBusy} onClick={onDownloadPdf}>
           {he.cqxDownloadSigned}
         </Button>
       </div>
       <p className="cqx-hint">{he.cqxLockedHint}</p>
+      {!portalOfferDismissed ? (
+        <section className="cqx-portal-offer" data-testid="cqx-portal-offer">
+          <p className="cqx-portal-offer-title">{he.cqxPortalOfferTitle}</p>
+          <p className="cqx-portal-offer-body">{he.cqxPortalOfferBody}</p>
+          {offerError ? <p className="cqx-hint text-danger">{offerError}</p> : null}
+          <div className="cqx-success-actions">
+            <Button variant="secondary" loading={offerBusy} onClick={() => void startPortalAccount()}>
+              {offerBusy ? he.portalOfferBusy : he.cqxPortalOfferCta}
+            </Button>
+            <Button variant="ghost" onClick={onDismissPortalOffer}>
+              {he.cqxPortalOfferSkip}
+            </Button>
+          </div>
+        </section>
+      ) : null}
     </main>
   );
 }

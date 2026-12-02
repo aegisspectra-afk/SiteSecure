@@ -15,6 +15,11 @@ const schema = z
 
 const FIELD_ORDER = ["fullName", "email", "password", "confirm"] as const;
 
+function confirmMismatch(password: string, confirm: string): string | undefined {
+  if (!confirm) return undefined;
+  return password === confirm ? undefined : he.passwordMismatch;
+}
+
 export function RegisterForm({
   onSubmit,
   error,
@@ -30,12 +35,27 @@ export function RegisterForm({
   const [confirm, setConfirm] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const busy = Boolean(loading);
+  const passwordsMatch = confirm.length > 0 && password === confirm;
 
   function clearError(key: string) {
     setFieldErrors((current) => {
       if (!current[key]) return current;
       const rest = { ...current };
       delete rest[key];
+      return rest;
+    });
+  }
+
+  function syncConfirmMatch(nextPassword: string, nextConfirm: string) {
+    const mismatch = confirmMismatch(nextPassword, nextConfirm);
+    setFieldErrors((current) => {
+      if (mismatch) {
+        if (current.confirm === mismatch) return current;
+        return { ...current, confirm: mismatch };
+      }
+      if (!current.confirm) return current;
+      const rest = { ...current };
+      delete rest.confirm;
       return rest;
     });
   }
@@ -107,28 +127,44 @@ export function RegisterForm({
           enterKeyHint="next"
           value={password}
           onChange={(ev) => {
-            setPassword(ev.target.value);
+            const nextPassword = ev.target.value;
+            setPassword(nextPassword);
             clearError("password");
+            syncConfirmMatch(nextPassword, confirm);
           }}
           error={fieldErrors.password}
           disabled={busy}
         />
         <PasswordStrength password={password} />
       </div>
-      <PasswordField
-        id="confirm"
-        name="confirm"
-        label={he.passwordConfirm}
-        autoComplete="new-password"
-        enterKeyHint="go"
-        value={confirm}
-        onChange={(ev) => {
-          setConfirm(ev.target.value);
-          clearError("confirm");
-        }}
-        error={fieldErrors.confirm}
-        disabled={busy}
-      />
+      <div className="flex flex-col gap-2">
+        <PasswordField
+          id="confirm"
+          name="confirm"
+          label={he.passwordConfirm}
+          autoComplete="new-password"
+          enterKeyHint="go"
+          value={confirm}
+          onChange={(ev) => {
+            const nextConfirm = ev.target.value;
+            setConfirm(nextConfirm);
+            syncConfirmMatch(password, nextConfirm);
+          }}
+          onBlur={() => syncConfirmMatch(password, confirm)}
+          error={fieldErrors.confirm}
+          disabled={busy}
+        />
+        {passwordsMatch ? (
+          <p
+            className="text-caption font-medium"
+            style={{ color: "var(--color-success)" }}
+            data-testid="password-match-ok"
+            role="status"
+          >
+            {he.passwordMatch}
+          </p>
+        ) : null}
+      </div>
       {error ? <AuthAlert>{error}</AuthAlert> : null}
       <Button type="submit" size="lg" loading={busy} loadingLabel={he.creatingAccount} className="w-full">
         {he.registerPrimary}

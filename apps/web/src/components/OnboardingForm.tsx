@@ -1,5 +1,5 @@
 import { Alert, Button, Card } from "@site-secure/ui";
-import { CircleAlert, CircleCheck } from "lucide-react";
+import { CircleAlert, CircleCheck, Package, PackageOpen } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { he } from "../i18n/he";
 import { AuthAlert, AuthField, AuthForm } from "./auth";
@@ -11,7 +11,7 @@ function focusById(id: string) {
   document.getElementById(id)?.focus();
 }
 
-const BUSINESS_TYPES = [
+export const BUSINESS_TYPES = [
   "security_company",
   "security_installer",
   "low_voltage",
@@ -21,6 +21,7 @@ const BUSINESS_TYPES = [
 ] as const;
 
 export type BusinessType = (typeof BUSINESS_TYPES)[number];
+export type CatalogChoice = "with_catalog" | "without_catalog";
 
 const SPECIALTY_KEYS = [
   "cctv",
@@ -43,6 +44,7 @@ export function OnboardingForm({
   initialBusinessType = "",
   initialSpecialties = [],
   initialTeamSize = "",
+  initialCatalogChoice = "",
   intendedPlanNotice = null,
   saveLaterFeedback = null,
   onSaveProfile,
@@ -65,6 +67,7 @@ export function OnboardingForm({
   initialBusinessType?: BusinessType | "";
   initialSpecialties?: string[];
   initialTeamSize?: string;
+  initialCatalogChoice?: CatalogChoice | "";
   intendedPlanNotice?: string | null;
   saveLaterFeedback?: string | null;
   onSaveProfile: (fullName: string) => Promise<void>;
@@ -73,6 +76,7 @@ export function OnboardingForm({
     businessType: BusinessType;
     specialties?: string[];
     teamSize?: string;
+    catalogChoice: CatalogChoice;
   }) => Promise<void>;
   /** Enter Site Secure home (ops dashboard for owners). */
   onEnter: () => void;
@@ -83,6 +87,7 @@ export function OnboardingForm({
     businessType?: BusinessType | "";
     specialties?: string[];
     teamSize?: string;
+    catalogChoice?: CatalogChoice | "";
   }) => Promise<void> | void;
   error?: string | null;
   loading?: boolean;
@@ -92,8 +97,10 @@ export function OnboardingForm({
   const [businessType, setBusinessType] = useState<BusinessType | "">(initialBusinessType);
   const [specialties, setSpecialties] = useState<string[]>(initialSpecialties);
   const [teamSize, setTeamSize] = useState(initialTeamSize);
+  const [catalogChoice, setCatalogChoice] = useState<CatalogChoice | "">(initialCatalogChoice);
   const [nameError, setNameError] = useState<string>();
   const [typeError, setTypeError] = useState<string>();
+  const [catalogError, setCatalogError] = useState<string>();
   const [fullNameError, setFullNameError] = useState<string>();
 
   useEffect(() => {
@@ -117,6 +124,10 @@ export function OnboardingForm({
   useEffect(() => {
     if (initialTeamSize && !teamSize) setTeamSize(initialTeamSize);
   }, [initialTeamSize, teamSize]);
+
+  useEffect(() => {
+    if (initialCatalogChoice && !catalogChoice) setCatalogChoice(initialCatalogChoice);
+  }, [initialCatalogChoice, catalogChoice]);
 
   function toggleSpecialty(key: string) {
     setSpecialties((prev) =>
@@ -146,9 +157,17 @@ export function OnboardingForm({
       setTypeError(he.required);
       ok = false;
     } else setTypeError(undefined);
+    if (!catalogChoice) {
+      setCatalogError(he.onboardingCatalogChoiceRequired);
+      ok = false;
+    } else setCatalogError(undefined);
     if (!ok) {
       if (name.trim().length < 2) focusById("workspaceName");
-      else document.querySelector<HTMLElement>('#onboarding-business-type [role="radio"]')?.focus();
+      else if (!businessType) {
+        document.querySelector<HTMLElement>('#onboarding-business-type [role="radio"]')?.focus();
+      } else {
+        document.querySelector<HTMLElement>('#onboarding-catalog-choice [role="radio"]')?.focus();
+      }
       return;
     }
     await onCreateWorkspace({
@@ -156,6 +175,7 @@ export function OnboardingForm({
       businessType: businessType as BusinessType,
       specialties: specialties.length > 0 ? specialties : undefined,
       teamSize: teamSize || undefined,
+      catalogChoice: catalogChoice as CatalogChoice,
     });
   }
 
@@ -308,6 +328,67 @@ export function OnboardingForm({
             </>
           ) : null}
 
+          <fieldset
+            className="m-0 flex min-w-0 flex-col border-0 p-0"
+            disabled={loading}
+            data-testid="onboarding-catalog-choice"
+          >
+            <legend id="onboarding-catalog-choice-label" className={legendClass}>
+              {he.onboardingCatalogChoiceLabel}
+            </legend>
+            <AuthChoiceGroup
+              id="onboarding-catalog-choice"
+              className="grid grid-cols-1 gap-3"
+              aria-labelledby="onboarding-catalog-choice-label"
+              aria-required
+              aria-invalid={catalogError ? true : undefined}
+              aria-describedby={
+                catalogError
+                  ? "onboarding-catalog-choice-error"
+                  : "onboarding-catalog-choice-note"
+              }
+            >
+              <AuthChoice
+                selected={catalogChoice === "with_catalog"}
+                leading={<Package className="size-4" strokeWidth={1.75} />}
+                hint={he.onboardingCatalogChoiceWithHint}
+                data-testid="onboarding-catalog-with"
+                onClick={() => {
+                  setCatalogChoice("with_catalog");
+                  setCatalogError(undefined);
+                }}
+              >
+                {he.onboardingCatalogChoiceWith}
+              </AuthChoice>
+              <AuthChoice
+                selected={catalogChoice === "without_catalog"}
+                leading={<PackageOpen className="size-4" strokeWidth={1.75} />}
+                hint={he.onboardingCatalogChoiceWithoutHint}
+                data-testid="onboarding-catalog-without"
+                onClick={() => {
+                  setCatalogChoice("without_catalog");
+                  setCatalogError(undefined);
+                }}
+              >
+                {he.onboardingCatalogChoiceWithout}
+              </AuthChoice>
+            </AuthChoiceGroup>
+            {catalogError ? (
+              <p
+                id="onboarding-catalog-choice-error"
+                className="mt-2.5 flex items-start gap-1.5 text-caption text-danger"
+                role="alert"
+              >
+                <CircleAlert className="mt-px size-3.5 shrink-0" aria-hidden />
+                <span>{catalogError}</span>
+              </p>
+            ) : (
+              <p id="onboarding-catalog-choice-note" className="mt-2.5 text-caption leading-relaxed text-fg-muted">
+                {he.onboardingCatalogChoiceLaterNote}
+              </p>
+            )}
+          </fieldset>
+
           {error ? <AuthAlert>{error}</AuthAlert> : null}
           <Button type="submit" variant="primary" size="lg" loading={loading} className="w-full">
             {he.profileContinue}
@@ -340,6 +421,7 @@ export function OnboardingForm({
                       businessType,
                       specialties,
                       teamSize: teamSize || undefined,
+                      catalogChoice: catalogChoice || undefined,
                     })
                   }
                 >

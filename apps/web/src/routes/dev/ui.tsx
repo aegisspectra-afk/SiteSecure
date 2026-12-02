@@ -9,6 +9,7 @@ import {
   PageHeader,
   ProgressList,
   Radio,
+  SiteSecureLoader,
   Skeleton,
   Spinner,
   Status,
@@ -75,6 +76,26 @@ function PrimitiveGallery() {
             <Button variant="ghost">רפאים</Button>
           </div>
         </div>
+      </Card>
+      <Card className="flex flex-col gap-4" data-testid="dev-site-secure-loader">
+        <h2 className="text-h4 text-fg">SiteSecureLoader · sizes, tones, fullscreen</h2>
+        <div className="flex flex-wrap items-center gap-6">
+          <SiteSecureLoader size="small" />
+          <SiteSecureLoader size="medium" />
+          <SiteSecureLoader size="large" />
+          <SiteSecureLoader size="medium" label="טוענים נתונים..." />
+          <Button variant="primary" loading loadingLabel="שומר…">
+            שמירה
+          </Button>
+        </div>
+        <SiteSecureLoader
+          variant="fullscreen"
+          size="large"
+          wordmark="SITE SECURE"
+          subtitle="פלטפורמת תפעול אבטחה"
+          label="מאמתים סביבת עבודה..."
+          className="min-h-0 rounded-[var(--radius-panel)] border border-border py-10"
+        />
       </Card>
       <section className="flex flex-col gap-6" dir="rtl">
         <PageHeader title="Premium Mobile Foundation" description="Phase 1A opt-in primitives — not production data" />

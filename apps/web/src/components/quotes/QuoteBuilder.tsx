@@ -246,6 +246,7 @@ export function QuoteBuilder({
   const [projectDetailsOpen, setProjectDetailsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+  const [reviseConfirmOpen, setReviseConfirmOpen] = useState(false);
   const [morePlacement, setMorePlacement] = useState<"down" | "up">("down");
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
@@ -441,6 +442,23 @@ export function QuoteBuilder({
     queryFn: () => api.listCatalogProducts(workspaceId, { sort: "recent", limit: 5 }),
     staleTime: 60_000,
   });
+  const catalogProbeQuery = useQuery({
+    queryKey: ["cpq-catalog-probe", workspaceId],
+    enabled: canCatalog && quickAddOpen,
+    // Probe a few rows: B7 may leave SS-SVC-MAINT-ANNUAL without a starter/user catalog.
+    queryFn: () => api.listCatalogProducts(workspaceId, { limit: 5 }),
+    staleTime: 60_000,
+  });
+  const catalogIsEmpty =
+    canCatalog &&
+    !catalogProbeQuery.isLoading &&
+    !catalogProbeQuery.isFetching &&
+    !(catalogProbeQuery.data?.items ?? []).some((p) => {
+      if ((p.metadata || {}).starter_catalog === "v1") return true;
+      // Platform quote-terms template SKU is not a user/starter catalog.
+      if (p.sku === "SS-SVC-MAINT-ANNUAL") return false;
+      return true;
+    });
   const alternativesQuery = useQuery({
     queryKey: ["quote-alternatives", workspaceId, live.id],
     enabled: Boolean(workspaceId && live.id),
@@ -1327,6 +1345,21 @@ export function QuoteBuilder({
     };
   }, [api, live.id, live.status, publicUrl, workspaceId]);
 
+  function handleShareIncomplete(err: unknown): boolean {
+    if (!(err instanceof ApiClientError) || err.code !== "QUOTE_INCOMPLETE") return false;
+    const next = (err.details.gaps as QuoteGap[] | undefined) ?? [];
+    setGaps(next);
+    setFormError(he.quoteShareBlocked);
+    const focusId = next.find((g) => g.field === "payment_terms" || g.field === "title")?.field ?? next[0]?.field;
+    if (focusId) {
+      window.setTimeout(() => {
+        document.getElementById(focusId)?.scrollIntoView({ behavior: "smooth", block: "center" });
+        document.getElementById(focusId)?.focus();
+      }, 50);
+    }
+    return true;
+  }
+
   async function openWhatsApp(forcePicker = false) {
     if (actionLock.current) return;
     if (!forcePicker && !whatsappPhoneOk) {
@@ -1392,7 +1425,9 @@ export function QuoteBuilder({
     } catch (err) {
       closeSharePlaceholder(placeholder);
       console.error("quote whatsapp failed", err);
-      setFormError(err instanceof ApiClientError ? err.message : he.quoteShareFailed);
+      if (!handleShareIncomplete(err)) {
+        setFormError(err instanceof ApiClientError ? err.message : he.quoteShareFailed);
+      }
     } finally {
       setBusyAction(null);
       actionLock.current = false;
@@ -1412,7 +1447,9 @@ export function QuoteBuilder({
       setShareOpen(true);
     } catch (err) {
       console.error("quote share failed", err);
-      setFormError(err instanceof ApiClientError ? err.message : he.quoteShareFailed);
+      if (!handleShareIncomplete(err)) {
+        setFormError(err instanceof ApiClientError ? err.message : he.quoteShareFailed);
+      }
     } finally {
       setBusyAction(null);
       actionLock.current = false;
@@ -1873,7 +1910,7 @@ export function QuoteBuilder({
       return;
     }
     if (kind === "revise" && canCreate) {
-      revise.mutate();
+      setReviseConfirmOpen(true);
       return;
     }
     if (kind === "create_project" || kind === "select_site") {
@@ -2023,8 +2060,8 @@ export function QuoteBuilder({
               type="button"
               role="menuitem"
               onClick={() => {
-                revise.mutate();
                 setMoreOpen(false);
+                setReviseConfirmOpen(true);
               }}
             >
               {he.quoteRevise}
@@ -2379,11 +2416,43 @@ export function QuoteBuilder({
           cancelQuote.mutate();
         }}
       />
+      <ConfirmDialog
+        open={reviseConfirmOpen}
+        title={he.quoteReviseConfirmTitle}
+        body={he.quoteReviseConfirm}
+        confirmLabel={he.quoteRevise}
+        busy={revise.isPending}
+        onCancel={() => setReviseConfirmOpen(false)}
+        onConfirm={() => {
+          setReviseConfirmOpen(false);
+          revise.mutate();
+        }}
+      />
 
       <div className="cpq-workspace-main flex min-w-0 flex-col gap-5">
+        {live.status === "draft" && (live.version ?? 1) > 1 ? (
+          <div
+            className="rounded-[var(--radius-control)] border border-border bg-bg-subtle px-3 py-2 text-sm text-fg"
+            role="status"
+            data-testid="quote-revision-editing-banner"
+          >
+            <p className="font-medium">{he.quoteRevisionEditingBanner}</p>
+            <p className="mt-1 text-fg-muted">
+              {he.quoteRevisionVersionLabel(live.version ?? 1)}
+              {" · "}
+              {he.quoteSentVersionLabel((live.version ?? 1) - 1)}
+            </p>
+          </div>
+        ) : null}
         {live.status !== "draft" ? (
           <p className="text-sm text-fg-muted">
             {live.status === "approved" ? he.quoteLockedApproved : he.quoteLocked}
+            {(live.version ?? 1) >= 1 ? (
+              <>
+                {" "}
+                <span className="text-fg">{he.quoteSentVersionLabel(live.version ?? 1)}</span>
+              </>
+            ) : null}
           </p>
         ) : null}
         <PlanQuotaAlert notice={quotaNotice} fallbackError={formError} workspaceId={workspaceId} />
@@ -3163,6 +3232,10 @@ export function QuoteBuilder({
         }}
         canCatalog={canCatalog}
         canSystem={canEdit && canCatalog}
+        catalogEmpty={catalogIsEmpty}
+        onOpenCatalog={() => {
+          void navigate({ to: "/app/catalog" });
+        }}
       />
 
       <QuoteShareDialog

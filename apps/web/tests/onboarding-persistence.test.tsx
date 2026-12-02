@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ApiClient } from "@site-secure/api-client";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { OnboardingForm } from "../src/components/OnboardingForm";
 import { OnboardingSoloSetup } from "../src/components/OnboardingSoloSetup";
@@ -9,6 +10,7 @@ import {
   nextSoloOnboardingStep,
   previousSoloOnboardingStep,
   resolveInitialSoloOnboardingStep,
+  toWireSkippedSteps,
 } from "../src/lib/onboarding-solo";
 
 function mockOnboardingApi(overrides: Partial<ApiClient> = {}): ApiClient {
@@ -62,6 +64,12 @@ describe("P1 Onboarding: consolidated 3-step helpers", () => {
     expect(nextSoloOnboardingStep("personalize")).toBe("start_working");
     expect(nextSoloOnboardingStep("start_working")).toBeNull();
   });
+
+  it("maps consolidated skip ids onto the API allowlist", () => {
+    expect(toWireSkippedSteps(["personalize", "first_quote"])).toEqual(["catalog", "first_quote"]);
+    expect(toWireSkippedSteps(["personalize"])).toEqual(["catalog"]);
+    expect(toWireSkippedSteps([])).toEqual([]);
+  });
 });
 
 describe("P1 Onboarding: OnboardingForm step 1 persistence, back, and save-later", () => {
@@ -105,6 +113,7 @@ describe("P1 Onboarding: OnboardingForm step 1 persistence, back, and save-later
       });
     });
 
+    fireEvent.click(screen.getByTestId("onboarding-catalog-without"));
     fireEvent.click(screen.getByRole("button", { name: he.profileContinue }));
     await waitFor(() => {
       expect(onCreate).toHaveBeenCalledWith({
@@ -112,13 +121,189 @@ describe("P1 Onboarding: OnboardingForm step 1 persistence, back, and save-later
         businessType: "security_installer",
         specialties: ["cctv"],
         teamSize: "2-5",
+        catalogChoice: "without_catalog",
+      });
+    });
+  });
+
+  it("requires an equal catalog choice and persists with_catalog", async () => {
+    const onCreate = vi.fn().mockResolvedValue(undefined);
+    const onSaveLater = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <OnboardingForm
+        email="owner@test.co.il"
+        profileDone
+        initialWorkspaceName="מגן מערכות"
+        initialBusinessType="security_company"
+        initialCatalogChoice=""
+        onSaveLater={onSaveLater}
+        onSaveProfile={vi.fn()}
+        onCreateWorkspace={onCreate}
+        onEnter={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId("onboarding-catalog-with")).toBeInTheDocument();
+    expect(screen.getByTestId("onboarding-catalog-without")).toBeInTheDocument();
+    expect(screen.getByText(he.onboardingCatalogChoiceLaterNote)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: he.profileContinue }));
+    expect(onCreate).not.toHaveBeenCalled();
+    expect(screen.getByText(he.onboardingCatalogChoiceRequired)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("onboarding-catalog-with"));
+    fireEvent.click(screen.getByTestId("onboarding-save-later"));
+    await waitFor(() => {
+      expect(onSaveLater).toHaveBeenCalledWith(
+        expect.objectContaining({ catalogChoice: "with_catalog" }),
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: he.profileContinue }));
+    await waitFor(() => {
+      expect(onCreate).toHaveBeenCalledWith({
+        name: "מגן מערכות",
+        businessType: "security_company",
+        catalogChoice: "with_catalog",
       });
     });
   });
 });
 
-describe("P1 Onboarding: OnboardingSoloSetup personalize + start_working without blockers", () => {
-  it("renders live preview & preferences without bracketed payment-terms blockers, supports Save Later and Back", async () => {
+describe("P1 Onboarding: OnboardingSoloSetup personalize → start_working", () => {
+  it("advances to start_working on שמור והמשך and keeps simple color labels", async () => {
+    const api = mockOnboardingApi();
+    const onProgressPersisted = vi.fn();
+    const onStepChange = vi.fn();
+
+    render(
+      <OnboardingSoloSetup
+        api={api}
+        workspaceId="ws-1"
+        workspaceName="מגן אבטחה"
+        initialMetadata={{ step: "business_vat" }}
+        onStepChange={onStepChange}
+        onProgressPersisted={onProgressPersisted}
+        onComplete={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText("כחול")).toBeInTheDocument();
+    expect(screen.getByText("אפור")).toBeInTheDocument();
+    expect(screen.getByText("ירוק")).toBeInTheDocument();
+    expect(screen.getByText("כתום")).toBeInTheDocument();
+    expect(screen.getByText("אדום")).toBeInTheDocument();
+    expect(screen.getByText("סגול")).toBeInTheDocument();
+    expect(screen.queryByText("צפחה")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("onboarding-setup-save-later")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("onboarding-personalize-continue"));
+    await waitFor(() => {
+      expect(screen.getByTestId("onboarding-step-start_working")).toBeInTheDocument();
+    });
+    expect(api.patchWorkspaceOnboarding).toHaveBeenCalledWith(
+      "ws-1",
+      expect.objectContaining({
+        step: "first_customer",
+        preferences: expect.objectContaining({ ui_step: "start_working" }),
+      }),
+    );
+    expect(onStepChange).toHaveBeenCalledWith("start_working");
+    expect(onProgressPersisted).toHaveBeenCalled();
+  });
+
+  it("keeps the user on personalize and shows an error when persistence fails", async () => {
+    const api = mockOnboardingApi({
+      patchWorkspaceOnboarding: vi.fn().mockRejectedValue(new Error("workspace offline")),
+      patchOnboardingDraft: vi.fn().mockRejectedValue(new Error("draft offline")),
+    });
+
+    render(
+      <OnboardingSoloSetup
+        api={api}
+        workspaceId="ws-1"
+        workspaceName="מגן אבטחה"
+        initialMetadata={{ step: "business_vat" }}
+        onComplete={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("onboarding-personalize-continue"));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/offline/);
+    });
+    expect(screen.queryByTestId("onboarding-step-start_working")).not.toBeInTheDocument();
+    expect(screen.getByTestId("onboarding-personalize-continue")).toBeInTheDocument();
+  });
+
+  it("allows retry after a failed save", async () => {
+    const patchWorkspaceOnboarding = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("workspace offline"))
+      .mockResolvedValue({
+        id: "ws-1",
+        name: "מגן אבטחה",
+        status: "active",
+        onboarding_completed: false,
+        onboarding_metadata: {},
+      });
+    const patchOnboardingDraft = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("draft offline"))
+      .mockResolvedValue({ onboarding_draft: {} });
+    const api = mockOnboardingApi({ patchWorkspaceOnboarding, patchOnboardingDraft });
+
+    render(
+      <OnboardingSoloSetup
+        api={api}
+        workspaceId="ws-1"
+        workspaceName="מגן אבטחה"
+        initialMetadata={{ step: "business_vat" }}
+        onComplete={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("onboarding-personalize-continue"));
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("onboarding-personalize-continue"));
+    await waitFor(() => {
+      expect(screen.getByTestId("onboarding-step-start_working")).toBeInTheDocument();
+    });
+    expect(patchWorkspaceOnboarding).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips personalize with defaults and wires skipped_steps for the API", async () => {
+    const api = mockOnboardingApi();
+
+    render(
+      <OnboardingSoloSetup
+        api={api}
+        workspaceId="ws-1"
+        workspaceName="מגן אבטחה"
+        initialMetadata={{ step: "business_vat" }}
+        onComplete={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId("onboarding-personalize-skip"));
+    await waitFor(() => {
+      expect(screen.getByTestId("onboarding-step-start_working")).toBeInTheDocument();
+    });
+    expect(api.patchWorkspaceOnboarding).toHaveBeenCalledWith(
+      "ws-1",
+      expect.objectContaining({
+        step: "first_customer",
+        skipped_steps: ["catalog"],
+        preferences: expect.objectContaining({ ui_step: "start_working" }),
+      }),
+    );
+  });
+
+  it("goes back to workspace from personalize without losing selected preferences", async () => {
     const api = mockOnboardingApi();
     const onBackToWorkspace = vi.fn();
 
@@ -128,37 +313,17 @@ describe("P1 Onboarding: OnboardingSoloSetup personalize + start_working without
         workspaceId="ws-1"
         workspaceName="מגן אבטחה"
         initialMetadata={{ step: "business_vat" }}
-        initialDraft={{
-          workspace_name: "מגן אבטחה",
-          preferences: { work_focus: "quotes_first", accent_color: "#047857" },
-        }}
         onBackToWorkspace={onBackToWorkspace}
         onComplete={vi.fn()}
       />,
     );
 
-    // Bracketed payment-terms placeholder must never block onboarding
-    expect(screen.queryByText(/\[השלימו כאן/)).not.toBeInTheDocument();
-    expect(screen.getByText("מגן אבטחה")).toBeInTheDocument();
-
-    fireEvent.click(screen.getByTestId("onboarding-setup-save-later"));
-    await waitFor(() => {
-      expect(api.patchWorkspaceOnboarding).toHaveBeenCalledWith(
-        "ws-1",
-        expect.objectContaining({
-          step: "business_vat",
-          preferences: expect.objectContaining({ work_focus: "quotes_first", accent_color: "#047857" }),
-        }),
-      );
-      expect(api.patchOnboardingDraft).toHaveBeenCalled();
-    });
-    expect(screen.getByTestId("onboarding-setup-saved-later")).toBeInTheDocument();
-
+    fireEvent.click(screen.getByText("ירוק"));
     fireEvent.click(screen.getByTestId("onboarding-setup-back"));
     expect(onBackToWorkspace).toHaveBeenCalledTimes(1);
   });
 
-  it("supports Skip personalize and completes onboarding cleanly into dashboard or first quote", async () => {
+  it("completes onboarding from start_working with wire-safe skipped steps", async () => {
     const api = mockOnboardingApi();
     const onComplete = vi.fn();
 
@@ -185,7 +350,7 @@ describe("P1 Onboarding: OnboardingSoloSetup personalize + start_working without
           name: "מגן אבטחה",
           vat_percent: 18,
           timezone: "Asia/Jerusalem",
-          skipped_steps: ["personalize", "first_quote"],
+          skipped_steps: ["catalog", "first_quote"],
         }),
       );
       expect(onComplete).toHaveBeenCalledWith("/app");
@@ -218,5 +383,74 @@ describe("P1 Onboarding: OnboardingSoloSetup personalize + start_working without
       );
       expect(onComplete).toHaveBeenCalledWith("/app/quotes/quote-1");
     });
+  });
+
+  it("resumes start_working from persisted preferences after remount (refresh)", () => {
+    const api = mockOnboardingApi();
+    const { unmount } = render(
+      <OnboardingSoloSetup
+        api={api}
+        workspaceId="ws-1"
+        workspaceName="מגן אבטחה"
+        initialMetadata={{
+          step: "first_customer",
+          preferences: { ui_step: "start_working", accent_color: "#047857" },
+        }}
+        onComplete={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("onboarding-step-start_working")).toBeInTheDocument();
+    unmount();
+
+    render(
+      <OnboardingSoloSetup
+        api={api}
+        workspaceId="ws-1"
+        workspaceName="מגן אבטחה"
+        initialMetadata={{
+          step: "first_customer",
+          preferences: { ui_step: "start_working", accent_color: "#047857" },
+        }}
+        onComplete={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("onboarding-step-start_working")).toBeInTheDocument();
+    expect(screen.queryByTestId("onboarding-personalize-continue")).not.toBeInTheDocument();
+  });
+});
+
+describe("Parent step rail updates must not bounce back to personalize", () => {
+  it("keeps start_working after parent re-renders with the next rail step", async () => {
+    const api = mockOnboardingApi();
+
+    function Harness() {
+      const [setupStep, setSetupStep] = useState<"personalize" | "start_working">("personalize");
+      return (
+        <div>
+          <p data-testid="parent-setup-step">{setupStep}</p>
+          {/*
+            Stable slot mirrors fixed AuthLayout (no remount on rail step change).
+          */}
+          <div key="stable-onboarding-slot">
+            <OnboardingSoloSetup
+              api={api}
+              workspaceId="ws-1"
+              workspaceName="מגן אבטחה"
+              initialMetadata={{ step: "business_vat" }}
+              onStepChange={setSetupStep}
+              onComplete={vi.fn()}
+            />
+          </div>
+        </div>
+      );
+    }
+
+    render(<Harness />);
+    fireEvent.click(screen.getByTestId("onboarding-personalize-continue"));
+    await waitFor(() => {
+      expect(screen.getByTestId("onboarding-step-start_working")).toBeInTheDocument();
+      expect(screen.getByTestId("parent-setup-step")).toHaveTextContent("start_working");
+    });
+    expect(screen.queryByTestId("onboarding-personalize-continue")).not.toBeInTheDocument();
   });
 });

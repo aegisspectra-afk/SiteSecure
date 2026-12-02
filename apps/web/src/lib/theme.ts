@@ -32,12 +32,25 @@ export const THEMED_AUTH_PATHS = [
 export const THEMED_AUTH_PREFIXES = ["/invite/", "/portal/invite/"] as const;
 
 /**
+ * Customer-facing quote document — always light (never office dark / system / brand-dark).
+ * Covers `/public/quotes/$token` and short `/q/$token` before redirect.
+ */
+export function isForcedLightPath(pathname: string | null | undefined): boolean {
+  const path = normalizePathname(pathname ?? "/");
+  if (path === "/public/quotes" || path.startsWith("/public/quotes/")) return true;
+  if (path === "/q" || path.startsWith("/q/")) return true;
+  return false;
+}
+
+/**
  * Legal / other public canvas that stays brand-dark regardless of theme picker.
  * Homepage `/`, the auth + invite screens above, `/app`, `/admin`, `/dev` follow the user theme.
+ * Customer quote pages are forced light instead.
  */
 export function isBrandDarkPath(pathname: string | null | undefined): boolean {
   const path = normalizePathname(pathname ?? "/");
   if (path === "/") return false;
+  if (isForcedLightPath(path)) return false;
   if ((THEMED_AUTH_PATHS as readonly string[]).includes(path)) return false;
   if (THEMED_AUTH_PREFIXES.some((prefix) => path.startsWith(prefix))) return false;
   if (path === "/app" || path.startsWith("/app/")) return false;
@@ -95,8 +108,9 @@ export function canvasColor(resolved: ResolvedTheme): string {
 
 export function applyDocumentTheme(mode: ThemeMode, pathname = currentPathname()) {
   if (typeof document === "undefined") return resolveTheme(mode);
-  const resolved = resolveTheme(mode);
-  const brandDark = isBrandDarkPath(pathname);
+  const forcedLight = isForcedLightPath(pathname);
+  const resolved: ResolvedTheme = forcedLight ? "light" : resolveTheme(mode);
+  const brandDark = !forcedLight && isBrandDarkPath(pathname);
   const root = document.documentElement;
   root.dataset.themeMode = mode;
   root.dataset.theme = resolved;

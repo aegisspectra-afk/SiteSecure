@@ -2,9 +2,9 @@ import {
   ApiClientError,
   type DocumentOut,
   type EquipmentOut,
-  type JobChecklistItem,
   type JobOut,
 } from "@site-secure/api-client";
+import { planHasCapability } from "@site-secure/authz";
 import { Button, ErrorState, Status } from "@site-secure/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
@@ -17,11 +17,13 @@ import {
   Phone,
   Wrench,
 } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { he } from "../../i18n/he";
 import { can } from "../../lib/can";
 import { mapsSearchUrl } from "../../lib/address";
+import { isFiniteCoord } from "../../lib/geo";
 import { planQuotaNotice, type PlanQuotaNotice } from "../../lib/plan-quota";
+import { useAutoArriveOnSite } from "../../lib/use-auto-arrive";
 import { useOnlineStatus } from "../../lib/use-online-status";
 import { useSession } from "../../lib/session";
 import { PlanQuotaAlert } from "../billing/PlanQuotaAlert";
@@ -30,6 +32,15 @@ import { JobAssignForm } from "../jobs/JobAssignForm";
 import { formatScheduleHe } from "../../lib/job-schedule";
 import { JobSignatureSection } from "../jobs/JobSignatureSection";
 import { JobChecklist } from "../jobs/JobChecklist";
+import { JobHandoverPanel } from "../jobs/JobHandoverPanel";
+import {
+  HandoverDeliveryForm,
+  buildDeliveryPayload,
+  deliverySignatureSatisfied,
+  emptyDeliveryDraft,
+  validateDeliveryDraft,
+  type HandoverDeliveryDraft,
+} from "../jobs/HandoverDeliveryForm";
 import { uploadJobFile } from "../../lib/job-upload";
 import { isValidIsraeliMobile } from "../../lib/quote-recipient-phone";
 import {
@@ -54,6 +65,40 @@ function equipmentCategoryLabel(category: string): string {
   return he.equipmentCategories[category as keyof typeof he.equipmentCategories] ?? category;
 }
 
+const EQUIPMENT_CATEGORY_KEYS = Object.keys(he.equipmentCategories);
+
+type EquipmentCatalogOption = {
+  id: string;
+  name: string;
+  sku?: string | null;
+  manufacturer?: string | null;
+  model?: string | null;
+  kind?: string | null;
+  category_key?: string | null;
+  category_name?: string | null;
+};
+
+function categoryFromCatalogProduct(product: EquipmentCatalogOption): string {
+  const candidates = [product.category_key, product.kind, product.category_name]
+    .map((v) => (v || "").trim().toLowerCase())
+    .filter(Boolean);
+  for (const value of candidates) {
+    if (EQUIPMENT_CATEGORY_KEYS.includes(value)) return value;
+    if (value.includes("camera") || value.includes("cctv") || value.includes("מצלמ")) return "camera";
+    if (value.includes("nvr")) return "nvr";
+    if (value.includes("dvr")) return "dvr";
+    if (value.includes("switch") || value.includes("מתג")) return "switch";
+    if (value.includes("pir") || value.includes("גלאי")) return "pir";
+    if (value.includes("panel") || value.includes("לוח")) return "panel";
+    if (value.includes("reader") || value.includes("קורא")) return "reader";
+    if (value.includes("lock") || value.includes("מנעול")) return "lock";
+    if (value.includes("cable") || value.includes("כבל")) return "cable";
+    if (value.includes("power") || value.includes("חשמל")) return "power";
+    if (value.includes("sim")) return "sim";
+  }
+  return "other";
+}
+
 function formatTime(value: string | null | undefined): string | null {
   if (!value) return null;
   const date = new Date(value);
@@ -68,6 +113,19 @@ function formatDate(value: string | null | undefined): string | null {
   return date.toLocaleDateString("he-IL");
 }
 
+function formatSiteAddress(address: unknown): string {
+  if (!address) return "";
+  if (typeof address === "string") return address.trim();
+  if (typeof address === "object" && address) {
+    const row = address as Record<string, unknown>;
+    return [row.line || row.street || row.formatted, row.city]
+      .map((p) => (typeof p === "string" ? p.trim() : ""))
+      .filter(Boolean)
+      .join(", ");
+  }
+  return "";
+}
+
 export function FieldJob({ jobId }: { jobId: string }) {
   const { session, api } = useSession();
   const queryClient = useQueryClient();
@@ -80,9 +138,12 @@ export function FieldJob({ jobId }: { jobId: string }) {
   const canUpload = can(roleKey, "documents.upload", features);
   const canViewDocs = can(roleKey, "documents.view", features);
   const canSystems = can(roleKey, "systems.view", features);
+  const canEditSystems = can(roleKey, "systems.edit", features);
   const canStart = can(roleKey, "jobs.start", features);
   const canComplete = can(roleKey, "jobs.complete", features);
   const canAssign = can(roleKey, "jobs.assign", features);
+  const canChecklist = planHasCapability(membership?.plan_key, "jobs.checklist");
+
 
   const [notes, setNotes] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -91,6 +152,21 @@ export function FieldJob({ jobId }: { jobId: string }) {
   const [handoverUrl, setHandoverUrl] = useState<string | null>(null);
   const completeKeyRef = useRef<string | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [equipOpen, setEquipOpen] = useState(false);
+  const [equipSource, setEquipSource] = useState<"catalog" | "manual">("catalog");
+  const [equipCatalogQ, setEquipCatalogQ] = useState("");
+  const [equipCatalogQDebounced, setEquipCatalogQDebounced] = useState("");
+  const [equipProductId, setEquipProductId] = useState<string | null>(null);
+  const [equipName, setEquipName] = useState("");
+  const [equipCategory, setEquipCategory] = useState("camera");
+  const [equipManufacturer, setEquipManufacturer] = useState("");
+  const [equipModel, setEquipModel] = useState("");
+  const [equipSerial, setEquipSerial] = useState("");
+  const [equipLocation, setEquipLocation] = useState("");
+  const [equipFormError, setEquipFormError] = useState<string | null>(null);
+  const [deliveryDraft, setDeliveryDraft] = useState<HandoverDeliveryDraft>(() => emptyDeliveryDraft());
+  const [recipientPad, setRecipientPad] = useState<string | null>(null);
+  const [delivererPad, setDelivererPad] = useState<string | null>(null);
 
   const jobQuery = useQuery({
     queryKey: ["job", workspaceId, jobId],
@@ -106,7 +182,7 @@ export function FieldJob({ jobId }: { jobId: string }) {
 
   const checklistQuery = useQuery({
     queryKey: ["job-checklist", workspaceId, jobId],
-    enabled: Boolean(workspaceId),
+    enabled: Boolean(workspaceId && canChecklist),
     queryFn: () => api.listJobChecklist(workspaceId!, jobId),
   });
 
@@ -116,6 +192,24 @@ export function FieldJob({ jobId }: { jobId: string }) {
     queryKey: ["job-site", workspaceId, siteId],
     enabled: Boolean(workspaceId && siteId),
     queryFn: () => api.getSite(workspaceId!, siteId!),
+  });
+
+  const jobStatus = jobQuery.data?.status;
+  const siteNeedsGeocode =
+    Boolean(workspaceId && siteId && jobStatus === "en_route") &&
+    siteQuery.isSuccess &&
+    !(isFiniteCoord(siteQuery.data?.latitude) && isFiniteCoord(siteQuery.data?.longitude));
+
+  const geocodeQuery = useQuery({
+    queryKey: ["job-site-geocode", workspaceId, siteId],
+    enabled: siteNeedsGeocode,
+    staleTime: 60_000,
+    retry: 1,
+    queryFn: async () => {
+      const site = await api.geocodeSite(workspaceId!, siteId!);
+      void queryClient.invalidateQueries({ queryKey: ["job-site", workspaceId, siteId] });
+      return site;
+    },
   });
 
   const customerQuery = useQuery({
@@ -134,6 +228,21 @@ export function FieldJob({ jobId }: { jobId: string }) {
     queryKey: ["job-equipment", workspaceId, siteId],
     enabled: Boolean(workspaceId && siteId && canSystems),
     queryFn: () => api.listEquipment(workspaceId!, siteId!),
+  });
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => setEquipCatalogQDebounced(equipCatalogQ.trim()), 250);
+    return () => window.clearTimeout(handle);
+  }, [equipCatalogQ]);
+
+  const catalogEquipQuery = useQuery({
+    queryKey: ["field-equip-catalog", workspaceId, equipCatalogQDebounced],
+    enabled: Boolean(workspaceId && canEditSystems && equipOpen && equipSource === "catalog"),
+    queryFn: () =>
+      api.listEquipmentCatalogOptions(workspaceId!, {
+        q: equipCatalogQDebounced || undefined,
+        limit: 12,
+      }),
   });
 
   const docsQuery = useQuery({
@@ -159,6 +268,19 @@ export function FieldJob({ jobId }: { jobId: string }) {
     onSuccess: invalidateJob,
     onError: (err) => setError(err instanceof ApiClientError ? err.message : he.jobLoadError),
   });
+
+  const siteLat = siteQuery.data?.latitude ?? geocodeQuery.data?.latitude ?? null;
+  const siteLng = siteQuery.data?.longitude ?? geocodeQuery.data?.longitude ?? null;
+  const autoArrive = useAutoArriveOnSite({
+    enabled: Boolean(canStart && jobQuery.data?.status === "en_route" && online),
+    siteLat,
+    siteLng,
+    online,
+    onArrive: () => {
+      if (!arrivedMut.isPending) arrivedMut.mutate();
+    },
+  });
+
   const start = useMutation({
     mutationFn: () => api.startJob(workspaceId!, jobId),
     onSuccess: invalidateJob,
@@ -173,10 +295,32 @@ export function FieldJob({ jobId }: { jobId: string }) {
             ? `complete-${crypto.randomUUID()}`
             : `complete-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
       }
+      const delivererName = session?.profile?.full_name || undefined;
+      const draftForSubmit: HandoverDeliveryDraft = {
+        ...deliveryDraft,
+        location: {
+          ...deliveryDraft.location,
+          address:
+            deliveryDraft.location.address.trim() ||
+            formatSiteAddress(siteQuery.data?.address) ||
+            "",
+        },
+      };
+      const deliveryError = validateDeliveryDraft(draftForSubmit, { recipientPad });
+      if (deliveryError) {
+        throw new ApiClientError(400, "VALIDATION_ERROR", deliveryError);
+      }
       return api.completeJob(
         workspaceId!,
         jobId,
-        { completion_notes: notes.trim() || undefined },
+        {
+          completion_notes: notes.trim() || undefined,
+          delivery: buildDeliveryPayload(draftForSubmit, {
+            recipientPad,
+            delivererPad,
+            delivererName,
+          }),
+        },
         { idempotencyKey: completeKeyRef.current },
       );
     },
@@ -185,6 +329,9 @@ export function FieldJob({ jobId }: { jobId: string }) {
       setNotes("");
       setHandoverUrl(result.handover_url || null);
       completeKeyRef.current = null;
+      setDeliveryDraft(emptyDeliveryDraft());
+      setRecipientPad(null);
+      setDelivererPad(null);
       invalidateJob();
     },
     onError: (err) => {
@@ -227,6 +374,64 @@ export function FieldJob({ jobId }: { jobId: string }) {
     },
   });
 
+  function resetEquipForm(nextSource: "catalog" | "manual" = canEditSystems ? "catalog" : "manual") {
+    setEquipSource(nextSource);
+    setEquipCatalogQ("");
+    setEquipCatalogQDebounced("");
+    setEquipProductId(null);
+    setEquipName("");
+    setEquipManufacturer("");
+    setEquipModel("");
+    setEquipSerial("");
+    setEquipLocation("");
+    setEquipCategory("camera");
+    setEquipFormError(null);
+  }
+
+  function applyCatalogProduct(product: EquipmentCatalogOption) {
+    setEquipProductId(product.id);
+    setEquipName(product.name);
+    setEquipManufacturer((product.manufacturer || "").trim());
+    setEquipModel((product.model || "").trim());
+    setEquipCategory(categoryFromCatalogProduct(product));
+    setEquipFormError(null);
+  }
+
+  const createEquipment = useMutation({
+    mutationFn: () => {
+      if (!siteId) throw new ApiClientError(400, "VALIDATION_ERROR", he.jobLoadError);
+      if (equipSource === "catalog" && canEditSystems && !equipProductId) {
+        throw new ApiClientError(400, "VALIDATION_ERROR", he.fieldEquipmentCatalogNeedPick);
+      }
+      const name = equipName.trim();
+      if (!name) throw new ApiClientError(400, "VALIDATION_ERROR", he.fieldEquipmentNameRequired);
+      return api.createEquipment(workspaceId!, {
+        site_id: siteId,
+        name,
+        category: equipCategory,
+        status: "installed",
+        manufacturer: equipManufacturer.trim() || undefined,
+        model: equipModel.trim() || undefined,
+        serial: equipSerial.trim() || undefined,
+        location_note: equipLocation.trim() || undefined,
+        product_id: equipProductId || undefined,
+        project_id: jobQuery.data?.project_id || undefined,
+        installed_at: new Date().toISOString(),
+      });
+    },
+    onSuccess: () => {
+      setEquipOpen(false);
+      resetEquipForm();
+      setError(null);
+      void queryClient.invalidateQueries({ queryKey: ["job-equipment", workspaceId, siteId] });
+    },
+    onError: (err) => {
+      const message = err instanceof ApiClientError ? err.message : he.sitesError;
+      setEquipFormError(message);
+      setError(message);
+    },
+  });
+
   if (!workspaceId) return <ErrorState title={he.jobLoadError} />;
   if (jobQuery.isError) {
     const msg = jobQuery.error instanceof ApiClientError ? jobQuery.error.message : he.jobLoadError;
@@ -255,7 +460,10 @@ export function FieldJob({ jobId }: { jobId: string }) {
     if (!item.completed) return true;
     return Boolean(item.photo_document_id);
   });
-  const signatureReady = Boolean(job.customer_signature_document_id);
+  // Dual signing: delivery pad / physical print path satisfy the gate; legacy job signature still counts.
+  const signatureReady =
+    Boolean(job.customer_signature_document_id) ||
+    deliverySignatureSatisfied(deliveryDraft, recipientPad);
   const completionReady = checklistReady && photosReady && signatureReady;
   const canCompleteJob = canComplete && job.status === "in_progress";
   const jobDone = job.status === "completed";
@@ -410,6 +618,23 @@ export function FieldJob({ jobId }: { jobId: string }) {
           {primaryAction && !completing ? (
             <div className="field-job-primary field-job-primary-cta" role="group" aria-label={he.fieldPrimaryAria}>
               {primaryAction}
+              {canArrive ? (
+                <p className="mt-2 text-center text-sm text-fg-muted" role="status">
+                  {autoArrive.status === "watching" || autoArrive.status === "resolving"
+                    ? autoArrive.distanceM != null
+                      ? he.fieldAutoArriveNear(autoArrive.distanceM)
+                      : he.fieldAutoArriveWatching
+                    : autoArrive.status === "arrived"
+                      ? he.fieldAutoArriveTriggered
+                      : autoArrive.status === "denied"
+                        ? he.fieldAutoArriveDenied
+                        : autoArrive.status === "no_coords" || geocodeQuery.isError
+                          ? he.fieldAutoArriveNoCoords
+                          : geocodeQuery.isFetching
+                            ? he.fieldAutoArriveWatching
+                            : null}
+                </p>
+              ) : null}
             </div>
           ) : null}
 
@@ -465,17 +690,29 @@ export function FieldJob({ jobId }: { jobId: string }) {
             }}
           />
 
-          <JobChecklist
-            api={api}
-            workspaceId={workspaceId!}
-            items={items}
-            locked={jobDone || !canStart}
-            online={online}
-            onPatch={patchItem}
-            onUploadPhoto={uploadItemPhoto}
-          />
+          {canChecklist ? (
+            <JobChecklist
+              api={api}
+              workspaceId={workspaceId!}
+              items={items}
+              locked={jobDone || !canStart}
+              online={online}
+              onPatch={patchItem}
+              onUploadPhoto={uploadItemPhoto}
+            />
+          ) : null}
 
-          <EquipmentSection items={equipment} loading={equipmentQuery.isLoading} />
+          <EquipmentSection
+            items={equipment}
+            loading={equipmentQuery.isLoading}
+            canAdd={Boolean(canEditSystems && siteId && !jobDone)}
+            online={online}
+            adding={createEquipment.isPending}
+            onAdd={() => {
+              resetEquipForm(canEditSystems ? "catalog" : "manual");
+              setEquipOpen(true);
+            }}
+          />
 
           <PhotosSection
             photos={photos}
@@ -504,17 +741,20 @@ export function FieldJob({ jobId }: { jobId: string }) {
               {job.completion_notes ? (
                 <p className="mt-3 whitespace-pre-wrap text-sm text-fg-muted">{job.completion_notes}</p>
               ) : null}
-              {handoverUrl ? (
-                <p className="mt-3 text-sm">
-                  <a className="text-action underline" href={handoverUrl} target="_blank" rel="noreferrer">
-                    {he.handoverOpenCertificate}
-                  </a>
-                </p>
-              ) : null}
+              <JobHandoverPanel
+                workspaceId={workspaceId!}
+                jobId={jobId}
+                canManage={Boolean(canAssign)}
+                initialUrl={handoverUrl || job.handover_url || null}
+              />
               <JobWhatsAppShare
                 customerName={customerQuery.data?.display_name || ""}
                 phone={phone}
-                pageUrl={handoverUrl || (typeof window !== "undefined" ? window.location.href : "")}
+                pageUrl={
+                  handoverUrl ||
+                  job.handover_url ||
+                  (typeof window !== "undefined" ? window.location.href : "")
+                }
               />
             </section>
           ) : null}
@@ -580,13 +820,28 @@ export function FieldJob({ jobId }: { jobId: string }) {
       >
         <div className="field-complete-sheet" data-testid="job-complete-sheet">
           <p className="public-mono text-[10px] tracking-[0.14em] text-fg-muted">{he.fieldCompleteKicker}</p>
+          <HandoverDeliveryForm
+            value={{
+              ...deliveryDraft,
+              location: {
+                ...deliveryDraft.location,
+                address:
+                  deliveryDraft.location.address || formatSiteAddress(siteQuery.data?.address),
+              },
+            }}
+            onChange={setDeliveryDraft}
+            onRecipientPad={setRecipientPad}
+            onDelivererPad={setDelivererPad}
+            defaultAddress={formatSiteAddress(siteQuery.data?.address)}
+            delivererName={session?.profile?.full_name}
+          />
           <label className="field-complete-label" htmlFor="completion-notes">
             {he.fieldCompletionNotes}
           </label>
           <textarea
             id="completion-notes"
             className="field-notes"
-            rows={4}
+            rows={3}
             value={notes}
             onChange={(event) => setNotes(event.target.value)}
             placeholder={he.fieldCompletionNotesHint}
@@ -611,6 +866,216 @@ export function FieldJob({ jobId }: { jobId: string }) {
               {he.fieldConfirmComplete}
             </Button>
             <Button type="button" variant="secondary" onClick={() => setCompleting(false)}>
+              {he.cancel}
+            </Button>
+          </div>
+        </div>
+      </FieldActionSheet>
+
+      <FieldActionSheet
+        open={equipOpen && Boolean(canEditSystems && siteId && !jobDone)}
+        onClose={() => {
+          if (!createEquipment.isPending) setEquipOpen(false);
+        }}
+        title={he.fieldEquipmentAddTitle}
+      >
+        <div className="field-complete-sheet" data-testid="field-equipment-sheet">
+          <p className="text-sm text-fg-muted">{he.fieldEquipmentAddLead}</p>
+
+          {canEditSystems ? (
+            <fieldset className="flex flex-col gap-2" data-testid="field-equipment-source">
+              <legend className="field-complete-label">{he.fieldEquipmentAdd}</legend>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <button
+                  type="button"
+                  className={`min-h-12 rounded-md border px-3 py-2 text-start text-sm ${
+                    equipSource === "catalog"
+                      ? "border-action bg-action/10 text-fg"
+                      : "border-border bg-surface text-fg-muted"
+                  }`}
+                  onClick={() => {
+                    setEquipSource("catalog");
+                    setEquipProductId(null);
+                    setEquipFormError(null);
+                  }}
+                >
+                  {he.fieldEquipmentFromCatalog}
+                </button>
+                <button
+                  type="button"
+                  className={`min-h-12 rounded-md border px-3 py-2 text-start text-sm ${
+                    equipSource === "manual"
+                      ? "border-action bg-action/10 text-fg"
+                      : "border-border bg-surface text-fg-muted"
+                  }`}
+                  onClick={() => {
+                    setEquipSource("manual");
+                    setEquipProductId(null);
+                    setEquipFormError(null);
+                  }}
+                >
+                  {he.fieldEquipmentManual}
+                </button>
+              </div>
+            </fieldset>
+          ) : null}
+
+          {equipSource === "catalog" && canEditSystems ? (
+            <>
+              <label className="field-complete-label" htmlFor="field-equip-catalog-q">
+                {he.fieldEquipmentCatalogSearch}
+              </label>
+              <input
+                id="field-equip-catalog-q"
+                className="field-notes min-h-12"
+                value={equipCatalogQ}
+                onChange={(e) => setEquipCatalogQ(e.target.value)}
+                placeholder={he.catalogSearch}
+                autoComplete="off"
+                data-autofocus
+              />
+              {catalogEquipQuery.isLoading ? (
+                <p className="text-sm text-fg-muted">{he.loading}</p>
+              ) : null}
+              <ul className="field-row-list" data-testid="field-equipment-catalog-results">
+                {(catalogEquipQuery.data?.items ?? []).map((product) => {
+                  const selected = equipProductId === product.id;
+                  return (
+                    <li key={product.id}>
+                      <button
+                        type="button"
+                        className={`field-info-row w-full text-start ${
+                          selected ? "border-action bg-action/10" : ""
+                        }`}
+                        onClick={() => applyCatalogProduct(product)}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-fg">{product.name}</p>
+                          <p className="mt-0.5 text-xs text-fg-muted">
+                            {[product.sku, product.manufacturer, product.model, product.category_name]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </p>
+                        </div>
+                        {selected ? (
+                          <span className="shrink-0 text-xs text-action">{he.fieldEquipmentCatalogPick}</span>
+                        ) : null}
+                      </button>
+                    </li>
+                  );
+                })}
+                {!catalogEquipQuery.isLoading && !(catalogEquipQuery.data?.items?.length ?? 0) ? (
+                  <li className="field-row-empty">{he.fieldEquipmentCatalogEmpty}</li>
+                ) : null}
+              </ul>
+            </>
+          ) : (
+            <>
+              <label className="field-complete-label" htmlFor="field-equip-name">
+                {he.equipmentName}
+              </label>
+              <input
+                id="field-equip-name"
+                className="field-notes min-h-12"
+                value={equipName}
+                onChange={(e) => {
+                  setEquipName(e.target.value);
+                  setEquipProductId(null);
+                }}
+                autoComplete="off"
+                data-autofocus={equipSource === "manual" ? true : undefined}
+              />
+              <label className="field-complete-label" htmlFor="field-equip-category">
+                {he.equipmentCategory}
+              </label>
+              <select
+                id="field-equip-category"
+                className="field-notes min-h-12"
+                value={equipCategory}
+                onChange={(e) => setEquipCategory(e.target.value)}
+              >
+                {Object.entries(he.equipmentCategories).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <label className="field-complete-label" htmlFor="field-equip-maker">
+                {he.fieldEquipmentManufacturer}
+              </label>
+              <input
+                id="field-equip-maker"
+                className="field-notes min-h-12"
+                value={equipManufacturer}
+                onChange={(e) => setEquipManufacturer(e.target.value)}
+              />
+              <label className="field-complete-label" htmlFor="field-equip-model">
+                {he.fieldEquipmentModel}
+              </label>
+              <input
+                id="field-equip-model"
+                className="field-notes min-h-12"
+                value={equipModel}
+                onChange={(e) => setEquipModel(e.target.value)}
+              />
+            </>
+          )}
+
+          {equipSource === "catalog" && canEditSystems && equipProductId ? (
+            <p className="text-xs text-fg-muted">
+              {he.fieldEquipmentCatalogPick}: {equipName}
+              {[equipManufacturer, equipModel].filter(Boolean).length
+                ? ` · ${[equipManufacturer, equipModel].filter(Boolean).join(" ")}`
+                : ""}
+            </p>
+          ) : null}
+
+          <label className="field-complete-label" htmlFor="field-equip-serial">
+            {he.equipmentSerial}
+          </label>
+          <input
+            id="field-equip-serial"
+            className="field-notes min-h-12"
+            value={equipSerial}
+            onChange={(e) => setEquipSerial(e.target.value)}
+          />
+          <label className="field-complete-label" htmlFor="field-equip-location">
+            {he.equipmentLocation}
+          </label>
+          <input
+            id="field-equip-location"
+            className="field-notes min-h-12"
+            value={equipLocation}
+            onChange={(e) => setEquipLocation(e.target.value)}
+            placeholder={he.equipmentLocationHint}
+          />
+          {equipFormError ? (
+            <p className="field-complete-blocker" role="alert">
+              {equipFormError}
+            </p>
+          ) : null}
+          <div className="field-complete-actions">
+            <Button
+              type="button"
+              data-testid="field-equipment-save"
+              loading={createEquipment.isPending}
+              disabled={
+                !online ||
+                createEquipment.isPending ||
+                (equipSource === "catalog" && canEditSystems
+                  ? !equipProductId
+                  : !equipName.trim())
+              }
+              onClick={() => createEquipment.mutate()}
+            >
+              {he.fieldEquipmentSave}
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={createEquipment.isPending}
+              onClick={() => setEquipOpen(false)}
+            >
               {he.cancel}
             </Button>
           </div>
@@ -663,14 +1128,45 @@ export function FieldJob({ jobId }: { jobId: string }) {
   );
 }
 
-function EquipmentSection({ items, loading }: { items: EquipmentOut[]; loading: boolean }) {
+function EquipmentSection({
+  items,
+  loading,
+  canAdd,
+  online,
+  adding,
+  onAdd,
+}: {
+  items: EquipmentOut[];
+  loading: boolean;
+  canAdd: boolean;
+  online: boolean;
+  adding: boolean;
+  onAdd: () => void;
+}) {
   return (
     <section className="field-section" aria-labelledby="field-equipment">
-      <p className="public-mono text-[10px] tracking-[0.14em] text-fg-muted">{he.fieldEquipmentKicker}</p>
-      <h2 id="field-equipment" className="mt-1 flex items-center gap-2 text-base font-semibold text-fg">
-        <Wrench className="size-4 text-fg-muted" aria-hidden />
-        {he.fieldEquipmentTitle}
-      </h2>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="public-mono text-[10px] tracking-[0.14em] text-fg-muted">{he.fieldEquipmentKicker}</p>
+          <h2 id="field-equipment" className="mt-1 flex items-center gap-2 text-base font-semibold text-fg">
+            <Wrench className="size-4 text-fg-muted" aria-hidden />
+            {he.fieldEquipmentTitle}
+          </h2>
+        </div>
+        {canAdd ? (
+          <Button
+            type="button"
+            variant="secondary"
+            loading={adding}
+            disabled={!online}
+            onClick={onAdd}
+            data-testid="field-equipment-add"
+            className="min-h-12"
+          >
+            {he.fieldEquipmentAdd}
+          </Button>
+        ) : null}
+      </div>
       {loading ? <p className="mt-3 text-sm text-fg-muted">{he.loading}</p> : null}
       <ul className="field-row-list mt-2">
         {items.slice(0, 12).map((row) => (
@@ -678,7 +1174,14 @@ function EquipmentSection({ items, loading }: { items: EquipmentOut[]; loading: 
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium text-fg">{row.name}</p>
               <p className="mt-0.5 text-xs text-fg-muted">
-                {[equipmentCategoryLabel(row.category), row.location_note, row.serial].filter(Boolean).join(" · ")}
+                {[
+                  equipmentCategoryLabel(row.category),
+                  [row.manufacturer, row.model].filter(Boolean).join(" "),
+                  row.location_note,
+                  row.serial,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </p>
             </div>
             <Status label={he.equipmentStatuses[row.status as keyof typeof he.equipmentStatuses] ?? row.status} />

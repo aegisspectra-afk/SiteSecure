@@ -253,7 +253,7 @@ def _workspace_out(row: dict) -> WorkspaceOut:
     )
 
 
-def _find_incomplete_owner_workspace(svc: ServiceClient, user_id: str) -> dict | None:
+def _iter_owner_workspaces(svc: ServiceClient, user_id: str):
     res = svc.get(
         "workspace_memberships",
         params={
@@ -265,7 +265,7 @@ def _find_incomplete_owner_workspace(svc: ServiceClient, user_id: str) -> dict |
         },
     )
     if res.status_code != 200:
-        return None
+        return
     for membership in res.json() or []:
         nested = membership.get("workspaces")
         if isinstance(nested, list):
@@ -274,7 +274,19 @@ def _find_incomplete_owner_workspace(svc: ServiceClient, user_id: str) -> dict |
             continue
         if str(nested.get("status") or "") != "active":
             continue
+        yield nested
+
+
+def _find_incomplete_owner_workspace(svc: ServiceClient, user_id: str) -> dict | None:
+    for nested in _iter_owner_workspaces(svc, user_id):
         if "onboarding_completed_at" in nested and nested.get("onboarding_completed_at") is None:
+            return nested
+    return None
+
+
+def _find_completed_owner_workspace(svc: ServiceClient, user_id: str) -> dict | None:
+    for nested in _iter_owner_workspaces(svc, user_id):
+        if nested.get("onboarding_completed_at"):
             return nested
     return None
 
@@ -400,6 +412,15 @@ def create_workspace(
             resume_want = want_starter or merged_meta.get("catalog_choice") == "with_catalog"
             _maybe_seed_starter_catalog(svc, ws_id, resume_want)
             return _workspace_out(row)
+        # Onboarding restart after completion must not mint a second owner workspace.
+        completed_ws = _find_completed_owner_workspace(svc, user_id)
+        if completed_ws is not None:
+            raise ApiError(
+                409,
+                "WORKSPACE_ONBOARDING_ALREADY_COMPLETE",
+                MESSAGES["WORKSPACE_ONBOARDING_ALREADY_COMPLETE"],
+                details={"workspace_id": str(completed_ws.get("id") or "")},
+            )
 
     plan_key = default_plan_key()
     # RPC inserts subscriptions.status='active' as process-granted access, not a paid invoice.

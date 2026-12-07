@@ -97,4 +97,5 @@ MESSAGES = {
     "ENTITLEMENTS_UNAVAILABLE": "לא ניתן לאמת את הרשאות התוכנית כרגע",
     "PRODUCT_DEFAULTS_UNAVAILABLE": "לא ניתן להגדיר את מוצרי ברירת המחדל לסביבה. נסו שוב או פנו לתמיכה.",
     "WORKSPACE_PRODUCT_DEFAULTS_FAILED": "הסביבה נוצרה אך הגדרת מוצרי ברירת המחדל נכשלה. פנו לתמיכה לפני שימוש.",
+    "WORKSPACE_ONBOARDING_ALREADY_COMPLETE": "כבר קיימת סביבת עבודה פעילה לאחר השלמת ההקמה. לא ניתן לפתוח הקמה מחדש.",
 }

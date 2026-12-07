@@ -15,6 +15,7 @@ from ..errors import ApiError
 from ..identity import actor_id
 from ..pagination import decode_cursor, page_from_rows, parse_limit
 from ..rest import acked_or_403, as_list, created_or_403, one_or_404, patched_or_403
+from ..site_geocode import geocode_address
 from ..site_requirements import enforce_site_requirements, load_site_requirement_flags
 from ..supabase_service import ServiceClient
 
@@ -22,7 +23,7 @@ router = APIRouter(prefix="/api/v1/workspaces/{workspace_id}", tags=["sites"])
 
 SITE_SELECT = (
     "id,workspace_id,customer_id,code,name,address,installation_status,"
-    "access_notes,created_at,updated_at"
+    "access_notes,latitude,longitude,created_at,updated_at"
 )
 
 
@@ -33,6 +34,8 @@ class SiteCreate(BaseModel):
     address: dict | None = None
     installation_status: str = "planned"
     access_notes: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 class SitePatch(BaseModel):
@@ -41,6 +44,8 @@ class SitePatch(BaseModel):
     address: dict | None = None
     installation_status: str | None = None
     access_notes: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 class SiteOut(BaseModel):
@@ -52,12 +57,23 @@ class SiteOut(BaseModel):
     address: dict = Field(default_factory=dict)
     installation_status: str
     access_notes: str | None = None
+    latitude: float | None = None
+    longitude: float | None = None
     created_at: str
     updated_at: str
 
 
 def _ctx(client: UserClient, user: dict, workspace_id: UUID):
     return load_authz_context(client, actor_id(user), str(workspace_id))
+
+
+def _coord(value: object) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _out(row: dict) -> SiteOut:
@@ -70,6 +86,8 @@ def _out(row: dict) -> SiteOut:
         address=row.get("address") or {},
         installation_status=row["installation_status"],
         access_notes=row.get("access_notes"),
+        latitude=_coord(row.get("latitude")),
+        longitude=_coord(row.get("longitude")),
         created_at=row["created_at"],
         updated_at=row["updated_at"],
     )
@@ -153,6 +171,10 @@ def create_site(
     }
     if body.access_notes is not None:
         payload["access_notes"] = body.access_notes
+    if body.latitude is not None:
+        payload["latitude"] = body.latitude
+    if body.longitude is not None:
+        payload["longitude"] = body.longitude
     row = created_or_403(client.post("sites", payload))
     return _out(row)
 
@@ -174,6 +196,38 @@ def get_site(
     )
     require(ctx, "sites.view", resource=_ref(row))
     return _out(row)
+
+
+@router.post("/sites/{site_id}/geocode", response_model=SiteOut)
+def geocode_site(
+    workspace_id: UUID,
+    site_id: UUID,
+    client: Annotated[UserClient, Depends(user_client)],
+    user: Annotated[dict, Depends(current_user)],
+    svc: Annotated[ServiceClient, Depends(service_client)],
+) -> SiteOut:
+    """Resolve and persist WGS84 coords from the site address (for field auto-arrive)."""
+    ctx = _ctx(client, user, workspace_id)
+    row = one_or_404(
+        client.get(
+            "sites",
+            params={"id": f"eq.{site_id}", "workspace_id": f"eq.{workspace_id}", "select": SITE_SELECT},
+        )
+    )
+    require(ctx, "sites.view", resource=_ref(row))
+    lat = _coord(row.get("latitude"))
+    lng = _coord(row.get("longitude"))
+    if lat is not None and lng is not None:
+        return _out(row)
+    resolved_lat, resolved_lng = geocode_address(row.get("address") if isinstance(row.get("address"), dict) else None)
+    patched = patched_or_403(
+        svc.patch(
+            "sites",
+            {"latitude": resolved_lat, "longitude": resolved_lng},
+            params={"id": f"eq.{site_id}", "workspace_id": f"eq.{workspace_id}"},
+        )
+    )
+    return _out(patched)
 
 
 @router.patch("/sites/{site_id}", response_model=SiteOut)

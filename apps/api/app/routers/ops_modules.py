@@ -313,7 +313,14 @@ def _attach_quote_site_for_project(
     workspace_id: UUID,
     quote: dict,
     site_id: str,
+    *,
+    writer: UserClient | ServiceClient | None = None,
 ) -> dict:
+    """Attach a site to an approved quote so a project can be opened.
+
+    Approved quotes are often immutable under user RLS; after ``projects.create``
+    authz, ``writer`` (service role) may persist the site link.
+    """
     customer_id = quote.get("customer_id")
     if not customer_id:
         raise ApiError(
@@ -333,8 +340,9 @@ def _attach_quote_site_for_project(
     )
     if str(site.get("customer_id") or "") != str(customer_id):
         raise ApiError(400, "VALIDATION_ERROR", "האתר אינו שייך ללקוח של ההצעה.")
+    patch_client = writer or client
     patched_or_403(
-        client.patch(
+        patch_client.patch(
             "quotes",
             {"site_id": site_id},
             params={"id": f"eq.{quote['id']}", "workspace_id": f"eq.{workspace_id}"},
@@ -431,17 +439,31 @@ def create_project_from_quote(
     body: ProjectFromQuoteCreate,
     client: Annotated[UserClient, Depends(user_client)],
     user: Annotated[dict, Depends(current_user)],
+    svc: Annotated[ServiceClient, Depends(service_client)],
 ):
     ctx = _ctx(client, user, workspace_id)
     require(ctx, "projects.create", resource=ResourceRef(type="project"))
     quote = _load_quote_for_project(client, workspace_id, body.source_quote_id)
     existing = _existing_project_for_quote(client, workspace_id, body.source_quote_id)
+    site_override: str | None = None
     if quote and not quote.get("site_id") and body.site_id:
-        quote = _attach_quote_site_for_project(client, workspace_id, quote, body.site_id)
+        # Approved quotes are often immutable under user RLS (money lockdown).
+        # Validate ownership, best-effort attach with service role, always plan with override.
+        site_override = str(body.site_id)
+        try:
+            quote = _attach_quote_site_for_project(
+                client, workspace_id, quote, body.site_id, writer=svc
+            )
+        except ApiError as err:
+            if err.status_code in {400, 404}:
+                raise
+            # PERMISSION_DENIED on quote PATCH — continue with in-memory site for the project.
+            quote = {**quote, "site_id": site_override}
     plan = plan_project_from_quote(
         quote=quote,
         workspace_id=str(workspace_id),
         existing_project=existing,
+        site_id_override=site_override,
     )
     one_or_404(
         client.get(

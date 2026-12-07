@@ -26,5 +26,7 @@ def test_today_by_date_and_undated_jobs_under_no_date():
 
 
 def test_other_roles_do_not_get_the_list():
-    payload = _build("owner", jobs=[_job("j-nodate")])
+    # Owner/ops intentionally expose "ללא מועד" (see test_ops_exposes_unscheduled_bucket_sales_does_not).
+    # Sales must not get the job unscheduled bucket.
+    payload = _build("sales", jobs=[_job("j-nodate")])
     assert payload.get("unscheduled") is None

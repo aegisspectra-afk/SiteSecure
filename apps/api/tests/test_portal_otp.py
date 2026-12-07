@@ -30,3 +30,9 @@ def test_otp_code_hash_is_stable():
     b = otp_code_hash("0501234567", "482910")
     assert a == b
     assert a != otp_code_hash("0501234567", "482911")
+def test_portal_otp_logout_route_registered():
+    api = TestClient(app)
+    res = api.post("/api/v1/portal/otp/logout")
+    assert res.status_code in {200, 401, 503}, res.text
+    if res.status_code == 200:
+        assert res.json().get("status") == "ok"

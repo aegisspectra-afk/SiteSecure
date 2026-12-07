@@ -9,7 +9,13 @@ from app.documents.company_profile import (
     missing_quote_company_fields,
     normalize_company_profile,
 )
-from app.documents.formatters import format_date_he, format_money
+from app.documents.formatters import (
+    format_date_he,
+    format_date_he_public,
+    format_datetime_he_il,
+    format_money,
+    format_money_public,
+)
 from app.documents.invoice_foundation import build_invoice_preview_context
 from app.quote_pdf import render_quote_pdf
 from app.quote_snapshot import public_payload, version_snapshot
@@ -123,6 +129,18 @@ def test_money_formatter_canonical():
 
 def test_date_formatter():
     assert format_date_he("2026-09-05") == "\u206605.09.2026\u2069"
+
+
+def test_datetime_formatter_asia_jerusalem():
+    # UTC 23:57 on Dec 4 → 01:57 on Dec 5 in Asia/Jerusalem (IST, UTC+2 winter).
+    assert format_datetime_he_il("2026-12-04T23:57:49.419827+00:00") == "\u206605.12.2026 | 01:57\u2069"
+
+
+def test_public_formatters_align_with_web():
+    assert format_money_public(10030) == "\u206610,030\u2069 ₪"
+    assert format_money_public(10030.5) == "\u206610,030.50\u2069 ₪"
+    assert format_date_he_public("2026-09-05") == "5 בספט׳ 2026"
+
 
 
 def test_accounting_boundary_blocks_fake_invoice():

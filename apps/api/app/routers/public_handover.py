@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
 from ..deps import service_client
@@ -79,7 +79,10 @@ def get_public_handover(
 ) -> dict[str, Any]:
     _rate_limit(request)
     access = _load_access(svc, token)
-    return assemble_handover_document(svc, access)
+    document = assemble_handover_document(svc, access)
+    # Public payload gets the legal projection only; raw snapshot stays in completion_result.
+    document.pop("legal_snapshot", None)
+    return document
 
 
 @router.get("/{token}/pdf")
@@ -87,9 +90,22 @@ def get_public_handover_pdf(
     token: str,
     request: Request,
     svc: Annotated[ServiceClient, Depends(service_client)],
+    form: str = Query(default="digital"),
 ) -> Response:
     _rate_limit(request)
     access = _load_access(svc, token)
     document = assemble_handover_document(svc, access)
-    raw, filename = render_handover_pdf(document)
+    variant = (form or "digital").strip().lower()
+    if variant not in {"digital", "physical"}:
+        raise ApiError(400, "VALIDATION_ERROR", "סוג טופס לא תקין", {"field": "form"})
+    if variant == "physical" and isinstance(document.get("delivery"), dict):
+        delivery = dict(document["delivery"])
+        rsig = delivery.get("recipient_signature") if isinstance(delivery.get("recipient_signature"), dict) else {}
+        dsig = delivery.get("deliverer_signature") if isinstance(delivery.get("deliverer_signature"), dict) else {}
+        delivery["recipient_signature"] = {**rsig, "image_data_url": None, "confirmation_text": None}
+        delivery["deliverer_signature"] = {**dsig, "image_data_url": None}
+        delivery["signing_mode"] = "physical"
+        delivery["signing_mode_label"] = "מסירה פיזית"
+        document = {**document, "delivery": delivery}
+    raw, filename = render_handover_pdf(document, form_variant=variant)
     return pdf_response(raw, filename)

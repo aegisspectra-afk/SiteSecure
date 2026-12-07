@@ -73,7 +73,8 @@ QUOTE_SELECT_SAFE = (
 QUOTE_LIST_SELECT = (
     "id,workspace_id,number,status,customer_id,contact_id,site_id,lead_id,owner_user_id,currency,"
     "subtotal_net,total_gross,valid_until,title,"
-    "project_name,version,archived_at,archived_by,created_at,updated_at,"
+    "project_name,version,sent_at,viewed_at,approved_at,approved_name,rejected_at,"
+    "archived_at,archived_by,created_at,updated_at,"
     "customers(display_name),sites(name)"
 )
 QUOTE_LIST_COST_SELECT = "id,cost_total,margin_amount,margin_percent"

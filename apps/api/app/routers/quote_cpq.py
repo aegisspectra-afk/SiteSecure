@@ -947,7 +947,11 @@ def quote_pdf(
     svc: Annotated[ServiceClient, Depends(service_client)],
     inline: bool = False,
 ):
-    """Binary PDF from the same canonical document payload as preview/customer view."""
+    """Binary PDF from the same canonical document payload as preview/customer view.
+
+    Approved quotes render from the frozen ``quote_versions`` snapshot (public
+    presentation) so staff never regenerate a signed PDF from mutable live lines.
+    """
     from ..documents.logo import attach_logo_bytes, resolve_logo_bytes
     from ..pdf_response import pdf_response
     from ..quote_pdf import render_quote_pdf
@@ -955,8 +959,37 @@ def quote_pdf(
     ctx = _ctx(client, user, workspace_id)
     row = _load_quote(client, workspace_id, quote_id)
     require(ctx, "quotes.view", resource=_ref(row))
-    items = _load_items(client, workspace_id, quote_id)
-    document = _document_payload(client, workspace_id, row, items)
+    presentation = "staff"
+    document: dict
+    version = int(row.get("version") or 1)
+    if str(row.get("status") or "") == "approved":
+        version_rows = as_list(
+            svc.get(
+                "quote_versions",
+                params={
+                    "quote_id": f"eq.{quote_id}",
+                    "workspace_id": f"eq.{workspace_id}",
+                    "version": f"eq.{version}",
+                    "select": "snapshot",
+                    "limit": "1",
+                },
+            )
+        )
+        snap = version_rows[0].get("snapshot") if version_rows else None
+        public = dict((snap or {}).get("public") or {}) if isinstance(snap, dict) else {}
+        if public:
+            document = public
+            document["status"] = "approved"
+            document["approved_at"] = row.get("approved_at") or document.get("approved_at")
+            document["approved_name"] = row.get("approved_name") or document.get("approved_name")
+            document["version"] = version
+            presentation = "public"
+        else:
+            items = _load_items(client, workspace_id, quote_id)
+            document = _document_payload(client, workspace_id, row, items)
+    else:
+        items = _load_items(client, workspace_id, quote_id)
+        document = _document_payload(client, workspace_id, row, items)
     for banned in ("cost_total", "margin_amount", "margin_percent", "internal_notes", "cost"):
         document.pop(banned, None)
     logo = resolve_logo_bytes(
@@ -964,14 +997,19 @@ def quote_pdf(
         download_fn=svc.storage_download_bytes,
     )
     document = attach_logo_bytes(document, logo)
-    pdf_bytes, filename = render_quote_pdf(document)
+    pdf_bytes, filename = render_quote_pdf(document, presentation=presentation)
     _record_event(
         client,
         workspace_id,
         quote_id,
         "pdf_generated",
         actor_id(user),
-        {"version": row.get("version") or 1, "filename": filename, "template_version": document.get("template_version")},
+        {
+            "version": version,
+            "filename": filename,
+            "template_version": document.get("template_version"),
+            "from_frozen_snapshot": presentation == "public",
+        },
     )
     return pdf_response(pdf_bytes, filename, inline=inline)
 

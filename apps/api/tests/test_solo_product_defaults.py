@@ -220,7 +220,7 @@ def test_create_workspace_preflight_blocks_rpc(monkeypatch):
 
 
 def test_create_workspace_rpc_product_defaults_maps_to_stable_503(monkeypatch):
-    """RPC PRODUCT_DEFAULTS_UNAVAILABLE ג†’ 503 with stable message; no SQL DETAIL leak."""
+    """RPC PRODUCT_DEFAULTS_UNAVAILABLE → 503 with stable message; no SQL DETAIL leak."""
     from fastapi.testclient import TestClient
 
     from app.deps import current_user, service_client, user_client
@@ -233,13 +233,21 @@ def test_create_workspace_rpc_product_defaults_maps_to_stable_503(monkeypatch):
     seed = MagicMock()
     monkeypatch.setattr("app.routers.workspace_products.seed_solo_default_product_overrides", seed)
 
-    leak = 'P0001: PRODUCT_DEFAULTS_UNAVAILABLE DETAIL: secret_table_name hint=internal'
+    leak = "P0001: PRODUCT_DEFAULTS_UNAVAILABLE DETAIL: secret_table_name hint=internal"
+    # create_workspace always takes create_workspace_v2 via svc once catalog_choice is set.
+    svc, _row = _mock_create_workspace_svc("eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee")
+
+    def _rpc(name, payload=None):
+        if name == "create_workspace_v2":
+            return _Res(400, None, text=leak)
+        return _Res(404, None)
+
+    svc.rpc.side_effect = _rpc
     client = MagicMock()
-    client.rpc.return_value = _Res(400, None, text=leak)
 
     app.dependency_overrides[current_user] = lambda: {"id": "u1", "email": "a@b.com"}
     app.dependency_overrides[user_client] = lambda: client
-    app.dependency_overrides[service_client] = lambda: MagicMock()
+    app.dependency_overrides[service_client] = lambda: svc
     api = TestClient(app)
     try:
         res = api.post("/api/v1/workspaces", headers={"Authorization": "Bearer t"}, json={"name": "Solo Co"})
@@ -251,6 +259,7 @@ def test_create_workspace_rpc_product_defaults_maps_to_stable_503(monkeypatch):
         assert "secret_table_name" not in dumped
         assert "DETAIL" not in dumped
         seed.assert_not_called()
+        client.rpc.assert_not_called()
     finally:
         app.dependency_overrides.clear()
 
@@ -279,18 +288,19 @@ def test_create_workspace_success_dual_writes_fleet_and_ssp(monkeypatch):
     monkeypatch.setattr("app.routers.workspace_products.seed_solo_default_product_overrides", _seed)
     monkeypatch.setattr("app.routers.workspaces.write_audit", lambda *a, **k: None)
 
+    svc, row = _mock_create_workspace_svc(ws_id)
+    row["name"] = "Solo Co"
     client = MagicMock()
-    client.rpc.return_value = _Res(200, ws_id)
-    client.get.return_value = _Res(200, [{"id": ws_id, "name": "Solo Co", "status": "active"}])
 
     app.dependency_overrides[current_user] = lambda: {"id": "u1", "email": "a@b.com"}
     app.dependency_overrides[user_client] = lambda: client
-    app.dependency_overrides[service_client] = lambda: MagicMock()
+    app.dependency_overrides[service_client] = lambda: svc
     api = TestClient(app)
     try:
         res = api.post("/api/v1/workspaces", headers={"Authorization": "Bearer t"}, json={"name": "Solo Co"})
-        assert res.status_code == 200
+        assert res.status_code == 200, res.text
         assert upserts == [("fleet", False), ("ssp", False)]
+        assert any(c.args and c.args[0] == "create_workspace_v2" for c in svc.rpc.call_args_list)
     finally:
         app.dependency_overrides.clear()
 
@@ -317,13 +327,13 @@ def test_create_workspace_seed_failure_surfaces_workspace_id(monkeypatch):
         _seed_fail,
     )
 
+    svc, row = _mock_create_workspace_svc(ws_id)
+    row["name"] = "Solo Co"
     client = MagicMock()
-    client.rpc.return_value = _Res(200, ws_id)
-    client.get.return_value = _Res(200, [{"id": ws_id, "name": "Solo Co", "status": "active"}])
 
     app.dependency_overrides[current_user] = lambda: {"id": "u1", "email": "a@b.com"}
     app.dependency_overrides[user_client] = lambda: client
-    app.dependency_overrides[service_client] = lambda: MagicMock()
+    app.dependency_overrides[service_client] = lambda: svc
     api = TestClient(app)
     try:
         res = api.post("/api/v1/workspaces", headers={"Authorization": "Bearer t"}, json={"name": "Solo Co"})

@@ -39,35 +39,78 @@ function PublicHandoverPage() {
   if (query.isLoading) return <LoadingBlock />;
   if (query.isError || !query.data) {
     return (
-      <div className="public-root min-h-dvh p-6" dir="rtl">
-        <ErrorState title={he.quotePublicError} />
+      <div className="handover-page public-root" dir="rtl">
+        <div className="handover-page-frame">
+          <ErrorState title={he.quotePublicError} />
+        </div>
       </div>
     );
   }
 
   const doc = query.data;
   return (
-    <div className="public-root min-h-dvh bg-bg p-4 sm:p-6" dir="rtl">
-      <div className="mx-auto flex max-w-xl flex-col gap-3">
-        <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" loading={pdfBusy} onClick={() => void onPdf()}>
+    <div className="handover-page public-root" dir="rtl" data-testid="public-handover-page">
+      <div className="handover-page-frame">
+        <div className="handover-toolbar no-print">
+          <Button
+            variant="secondary"
+            loading={pdfBusy}
+            onClick={() => void onPdf()}
+            className="min-h-12"
+          >
             {he.handoverDownloadPdf}
           </Button>
         </div>
-        {pdfError ? <p className="text-sm text-danger">{pdfError}</p> : null}
+        {pdfError ? <p className="no-print text-sm text-danger">{pdfError}</p> : null}
         <HandoverDocument
           data={{
             company: doc.company,
+            number: doc.number,
+            title: doc.title,
+            kind: doc.kind,
+            status_label: doc.status_label,
             customer_name: doc.customer?.display_name,
+            customer_phone: doc.customer?.phone,
+            customer_email: doc.customer?.email,
             site_name: doc.site?.name,
             site_address: doc.site?.address,
+            project_name: doc.project?.name,
+            project_number: doc.project?.number,
             technician_name: doc.technician_name,
+            team: doc.team,
+            started_at_display: doc.started_at_display,
             completed_at: doc.completed_at,
+            completed_at_display: doc.completed_at_display,
+            issued_at_display: doc.issued_at_display,
             warranty_label: doc.warranty_label,
-            equipment: (doc.equipment || []).map((row) => ({
-              name: row.name || "ציוד",
-              qty: row.qty,
-            })),
+            warranty: doc.warranty,
+            equipment: (doc.equipment || [])
+              .filter((row) => row.name)
+              .map((row) => ({
+                name: row.name || "ציוד",
+                category: row.category,
+                manufacturer: row.manufacturer,
+                model: row.model,
+                serial: row.serial,
+                asset_code: row.asset_code,
+                location_note: row.location_note,
+                qty: row.qty,
+              })),
+            checklist: (doc.checklist || [])
+              .filter((item) => item.label)
+              .map((item) => ({
+                label: item.label || "",
+                status: item.status,
+                done: item.done,
+                not_applicable: item.not_applicable,
+              })),
+            customer_notes: doc.customer_notes,
+            signer_name: doc.signer_name,
+            signed_at_display: doc.signed_at_display,
+            technician_signed_name: doc.technician_signed_name,
+            technician_signed_at_display: doc.technician_signed_at_display,
+            delivery: doc.delivery,
+            legal: doc.legal,
           }}
         />
       </div>

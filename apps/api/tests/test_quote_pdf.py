@@ -357,3 +357,49 @@ def test_pdf_alternatives_comparison_table_without_cost():
     assert "3333" not in text
     assert "margin" not in text.lower()
     assert "עלות" not in text
+
+
+def test_pdf_public_presentation_matches_web_structure():
+    """Public PDF mirrors QuoteDocument presentation=public (מאת/עבור, no SKU, summary)."""
+    doc = _doc()
+    doc["items"][0]["sku"] = "SKU-HIDDEN-PUBLIC"
+    doc["system_summary"] = "4 מצלמות · NVR"
+    doc["valid_until"] = "2027-01-03"
+    text = _pdf_plain_text(render_quote_pdf(doc, presentation="public")[0])
+    assert "הצעת מחיר #Q-00012" in text or "Q-00012" in text
+    assert "מאת" in text
+    assert "עבור" in text
+    assert "סה״כ לתשלום" in text or 'סה"כ לתשלום' in text
+    assert "סיכום מערכת" in text or "4 מצלמות" in text
+    assert "SKU-HIDDEN-PUBLIC" not in text
+    # Staff letterhead markers should not dominate public mode
+    assert "לכבוד" not in text
+
+
+def test_pdf_public_unsigned_does_not_claim_signed():
+    doc = _doc()
+    doc["status"] = "viewed"
+    text = _pdf_plain_text(render_quote_pdf(doc, presentation="public")[0])
+    assert "טרם נחתם" in text
+    assert "מאושרת דיגיטלית" not in text
+
+
+def test_pdf_public_signed_shows_real_signer():
+    doc = _doc()
+    doc["status"] = "approved"
+    doc["approved_at"] = "2026-12-01T12:00:00+00:00"
+    doc["approved_name"] = "ישראל ישראלי"
+    text = _pdf_plain_text(render_quote_pdf(doc, presentation="public")[0])
+    assert "ישראל ישראלי" in text
+    assert "מאושרת דיגיטלית" in text or "אושרה על ידי" in text
+    assert "טרם נחתם" not in text
+
+
+def test_pdf_staff_presentation_still_shows_sku_by_default():
+    doc = _doc()
+    doc["items"][0]["sku"] = "DS-2CD"
+    text = _pdf_plain_text(render_quote_pdf(doc, presentation="staff")[0])
+    assert "DS-2CD" in text or "DS" in text
+    # Staff letterhead (not public מאת/עבור parties)
+    assert "מאת" not in text
+    assert "אתר / מיקום" in text

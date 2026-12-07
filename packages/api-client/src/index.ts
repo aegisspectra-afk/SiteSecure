@@ -1339,6 +1339,8 @@ export type SiteOut = {
   address?: Record<string, unknown>;
   installation_status?: string;
   access_notes?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   created_at?: string;
   updated_at?: string;
 };
@@ -1866,6 +1868,8 @@ export type PublicQuote = {
     title?: string;
     consent_he?: string;
     consent_text?: string;
+    /** Stable id for the Hebrew consent copy (e.g. cqx_terms_v1). */
+    consent_text_version?: string;
     fields?: string[];
     captured?: {
       signer_name?: string;
@@ -2040,6 +2044,7 @@ export type PortalAccess = {
   status: PortalAccessStatus;
   contact_id?: string | null;
   last_login_at?: string | null;
+  created_at?: string | null;
   expires_at?: string | null;
   token?: string;
   scope?: PortalAccessScope;
@@ -2234,6 +2239,8 @@ export type JobOut = {
   customer_name?: string | null;
   site_name?: string | null;
   project_name?: string | null;
+  /** DEMO-5 / Handover 2.0 — public certificate URL from completion_result when active. */
+  handover_url?: string | null;
 };
 
 /** DEMO-5: response from POST …/jobs/{id}/complete */
@@ -2250,24 +2257,176 @@ export type JobCompleteResult = {
   replay?: boolean;
 };
 
+export type PublicHandoverLegalSection = {
+  id?: string | null;
+  heading?: string | null;
+  body?: string | null;
+};
+
+export type PublicHandoverLegal = {
+  template_id?: string | null;
+  version?: string | null;
+  status?: string | null;
+  approved?: boolean;
+  requires_legal_review?: boolean;
+  title_he?: string | null;
+  sections?: PublicHandoverLegalSection[];
+  disclaimer_he?: string | null;
+  page_label_he?: string | null;
+};
+
 export type PublicHandoverCertificate = {
   number?: string | null;
+  title?: string | null;
+  kind?: string | null;
+  status?: string | null;
+  status_label?: string | null;
+  page_count_hint?: number | null;
   company: {
     brand_name?: string | null;
     name?: string | null;
+    display_name?: string | null;
+    legal_name?: string | null;
     logo_url?: string | null;
     brand_primary?: string | null;
     phone?: string | null;
+    email?: string | null;
+    website?: string | null;
+    address?: string | null;
+    business_number?: string | null;
+    business_number_label?: string | null;
+    platform_branded?: boolean;
   };
-  customer?: { display_name?: string | null };
+  customer?: { display_name?: string | null; phone?: string | null; email?: string | null };
   site?: { name?: string | null; address?: string | null };
+  project?: { id?: string | null; name?: string | null; number?: string | null } | null;
+  ids?: {
+    workspace_id?: string | null;
+    job_id?: string | null;
+    customer_id?: string | null;
+    site_id?: string | null;
+    project_id?: string | null;
+  };
   technician_name?: string | null;
+  team?: string[];
+  started_at?: string | null;
+  started_at_display?: string | null;
   completed_at?: string | null;
+  completed_at_display?: string | null;
+  issued_at_display?: string | null;
   warranty_label?: string | null;
-  equipment?: Array<{ name?: string | null; qty?: number | null; asset_code?: string | null }>;
+  warranty?: {
+    number?: string | null;
+    status?: string | null;
+    starts_on?: string | null;
+    ends_on?: string | null;
+    starts_on_display?: string | null;
+    ends_on_display?: string | null;
+    title?: string | null;
+    type?: string | null;
+    pending_period?: boolean;
+  } | null;
+  equipment?: Array<{
+    name?: string | null;
+    category?: string | null;
+    manufacturer?: string | null;
+    model?: string | null;
+    serial?: string | null;
+    asset_code?: string | null;
+    location_note?: string | null;
+    qty?: number | null;
+  }>;
   checklist_summary?: { done: number; not_applicable: number; total: number };
+  checklist?: Array<{
+    label?: string | null;
+    done?: boolean;
+    not_applicable?: boolean;
+    required?: boolean;
+    status?: string;
+  }>;
+  customer_notes?: string | null;
   signer_name?: string | null;
   signed_at?: string | null;
+  signed_at_display?: string | null;
+  technician_signed_name?: string | null;
+  technician_signed_at_display?: string | null;
+  delivery?: {
+    status?: string | null;
+    status_label?: string | null;
+    method?: string | null;
+    method_label?: string | null;
+    signing_mode?: string | null;
+    signing_mode_label?: string | null;
+    recipient?: {
+      full_name?: string | null;
+      type_label?: string | null;
+      relationship?: string | null;
+      phone?: string | null;
+      notes?: string | null;
+    } | null;
+    location?: {
+      address?: string | null;
+      building?: string | null;
+      unit?: string | null;
+      description?: string | null;
+    } | null;
+    delivered_at?: string | null;
+    delivered_at_display?: string | null;
+    deliverer?: {
+      full_name?: string | null;
+      role?: string | null;
+      company?: string | null;
+    } | null;
+    recipient_signature?: {
+      signer_name?: string | null;
+      signed_at_display?: string | null;
+      image_data_url?: string | null;
+      refused?: boolean;
+      confirmation_text?: string | null;
+    } | null;
+    deliverer_signature?: {
+      signer_name?: string | null;
+      signed_at_display?: string | null;
+      image_data_url?: string | null;
+    } | null;
+    refusal?: {
+      kind?: string | null;
+      circumstances?: string | null;
+      received_anyway?: boolean;
+      who_refused?: string | null;
+    } | null;
+    customer_remarks?: string | null;
+    attempts?: Array<{
+      at_display?: string | null;
+      address?: string | null;
+      result?: string | null;
+      reason?: string | null;
+      deliverer_name?: string | null;
+    }>;
+    legal_disclaimer_he?: string | null;
+    print?: {
+      printed_at_display?: string | null;
+      form_variant?: string | null;
+    } | null;
+    physical_copies?: Array<{
+      uploaded_at_display?: string | null;
+      original_filename?: string | null;
+      checksum?: string | null;
+      authenticity_note_he?: string | null;
+    }>;
+  } | null;
+  legal?: PublicHandoverLegal | null;
+};
+
+export type JobHandoverStatus = {
+  handover_url?: string | null;
+  expires_at?: string | null;
+  link_active?: boolean;
+  document_status?: string;
+  ready_for_final?: boolean;
+  issues?: Array<{ code: string; message: string }>;
+  delivery?: Record<string, unknown> | null;
+  delivery_public?: Record<string, unknown> | null;
 };
 
 export type JobChecklistItem = {
@@ -3148,6 +3307,10 @@ export function createApiClient(opts: {
     },
     getSite: (workspaceId: string, siteId: string) =>
       request<SiteOut>(`/api/v1/workspaces/${workspaceId}/sites/${siteId}`),
+    geocodeSite: (workspaceId: string, siteId: string) =>
+      request<SiteOut>(`/api/v1/workspaces/${workspaceId}/sites/${siteId}/geocode`, {
+        method: "POST",
+      }),
     createSite: (
       workspaceId: string,
       body: {
@@ -3156,6 +3319,8 @@ export function createApiClient(opts: {
         address?: Record<string, unknown>;
         installation_status?: string;
         access_notes?: string;
+        latitude?: number | null;
+        longitude?: number | null;
       },
     ) =>
       request<SiteOut>(`/api/v1/workspaces/${workspaceId}/sites`, {
@@ -3170,6 +3335,8 @@ export function createApiClient(opts: {
         address: Record<string, unknown>;
         installation_status: string;
         access_notes: string | null;
+        latitude: number | null;
+        longitude: number | null;
       }>,
     ) =>
       request<SiteOut>(`/api/v1/workspaces/${workspaceId}/sites/${siteId}`, {
@@ -3215,12 +3382,15 @@ export function createApiClient(opts: {
     completeDocumentUpload: (
       workspaceId: string,
       documentId: string,
-      body: { byte_size?: number; mime_type?: string } = {},
+      body: { byte_size?: number; mime_type?: string; checksum?: string } = {},
     ) =>
-      request<{ id: string }>(`/api/v1/workspaces/${workspaceId}/documents/${documentId}/complete`, {
-        method: "POST",
-        body: JSON.stringify(body),
-      }),
+      request<{ id: string; checksum?: string | null; mime_type?: string | null; byte_size?: number | null }>(
+        `/api/v1/workspaces/${workspaceId}/documents/${documentId}/complete`,
+        {
+          method: "POST",
+          body: JSON.stringify(body),
+        },
+      ),
     getDocumentUrl: (workspaceId: string, documentId: string) =>
       request<{ url: string; expires_in: number }>(
         `/api/v1/workspaces/${workspaceId}/documents/${documentId}/url`,
@@ -3442,6 +3612,26 @@ export function createApiClient(opts: {
       request<{ items: EquipmentOut[] }>(
         `/api/v1/workspaces/${workspaceId}/equipment?site_id=${encodeURIComponent(siteId)}`,
       ),
+    listEquipmentCatalogOptions: (
+      workspaceId: string,
+      opts: { q?: string; limit?: number } = {},
+    ) => {
+      const params = new URLSearchParams({ limit: String(opts.limit ?? 12) });
+      if (opts.q?.trim()) params.set("q", opts.q.trim());
+      return request<{
+        items: Array<{
+          id: string;
+          name: string;
+          sku?: string | null;
+          manufacturer?: string | null;
+          model?: string | null;
+          kind?: string | null;
+          category_id?: string | null;
+          category_key?: string | null;
+          category_name?: string | null;
+        }>;
+      }>(`/api/v1/workspaces/${workspaceId}/equipment/catalog-options?${params}`);
+    },
     getEquipment: (workspaceId: string, equipmentId: string) =>
       request<EquipmentOut>(`/api/v1/workspaces/${workspaceId}/equipment/${equipmentId}`),
     listEquipmentLifecycleActivity: (workspaceId: string, equipmentId: string) =>
@@ -3785,7 +3975,7 @@ export function createApiClient(opts: {
     completeJob: (
       workspaceId: string,
       jobId: string,
-      body: { completion_notes?: string } = {},
+      body: { completion_notes?: string; delivery?: Record<string, unknown> } = {},
       opts: { idempotencyKey?: string } = {},
     ) =>
       request<JobCompleteResult>(`/api/v1/workspaces/${workspaceId}/jobs/${jobId}/complete`, {
@@ -3793,17 +3983,54 @@ export function createApiClient(opts: {
         body: JSON.stringify(body),
         headers: opts.idempotencyKey ? { "Idempotency-Key": opts.idempotencyKey } : undefined,
       }),
-    createJobHandoverLink: (workspaceId: string, jobId: string) =>
-      request<{ handover_url: string; expires_at: string }>(
-        `/api/v1/workspaces/${workspaceId}/jobs/${jobId}/handover/link`,
-        { method: "POST" },
+    getJobHandover: (workspaceId: string, jobId: string) =>
+      request<JobHandoverStatus>(`/api/v1/workspaces/${workspaceId}/jobs/${jobId}/handover`),
+    patchJobHandoverDelivery: (
+      workspaceId: string,
+      jobId: string,
+      body: { delivery: Record<string, unknown>; finalize?: boolean },
+    ) =>
+      request<{ delivery: Record<string, unknown>; delivery_public?: Record<string, unknown> | null }>(
+        `/api/v1/workspaces/${workspaceId}/jobs/${jobId}/handover/delivery`,
+        { method: "PATCH", body: JSON.stringify(body) },
       ),
+    downloadJobHandoverPdf: (workspaceId: string, jobId: string, form: "digital" | "physical" = "digital") =>
+      requestBlob(`/api/v1/workspaces/${workspaceId}/jobs/${jobId}/handover/pdf?form=${form}`),
+    markJobHandoverPhysicalPrint: (workspaceId: string, jobId: string) =>
+      request<{
+        delivery: Record<string, unknown>;
+        delivery_public?: Record<string, unknown> | null;
+        pdf_path?: string;
+      }>(`/api/v1/workspaces/${workspaceId}/jobs/${jobId}/handover/physical/print`, { method: "POST" }),
+    attachJobHandoverPhysicalSignedCopy: (
+      workspaceId: string,
+      jobId: string,
+      body: {
+        document_id: string;
+        checksum: string;
+        original_filename?: string;
+        mime_type?: string;
+        notes?: string;
+      },
+    ) =>
+      request<{ delivery: Record<string, unknown>; delivery_public?: Record<string, unknown> | null }>(
+        `/api/v1/workspaces/${workspaceId}/jobs/${jobId}/handover/physical/signed-copy`,
+        { method: "POST", body: JSON.stringify(body) },
+      ),
+    createJobHandoverLink: (workspaceId: string, jobId: string) =>
+      request<{
+        handover_url: string;
+        expires_at: string;
+        ready_for_final?: boolean;
+        issues?: Array<{ code: string; message: string }>;
+      }>(`/api/v1/workspaces/${workspaceId}/jobs/${jobId}/handover/link`, { method: "POST" }),
     revokeJobHandoverLink: (workspaceId: string, jobId: string) =>
       request<{ status: string }>(`/api/v1/workspaces/${workspaceId}/jobs/${jobId}/handover/revoke`, {
         method: "POST",
       }),
     getPublicHandover: (token: string) => request<PublicHandoverCertificate>(`/api/v1/public/handover/${token}`),
-    downloadPublicHandoverPdf: (token: string) => requestBlob(`/api/v1/public/handover/${token}/pdf`),
+    downloadPublicHandoverPdf: (token: string, form: "digital" | "physical" = "digital") =>
+      requestBlob(`/api/v1/public/handover/${token}/pdf?form=${form}`),
     listJobChecklist: (workspaceId: string, jobId: string) =>
       request<JobChecklistItem[]>(`/api/v1/workspaces/${workspaceId}/jobs/${jobId}/checklist`),
     patchJobChecklistItem: (
@@ -4343,6 +4570,10 @@ export function createApiClient(opts: {
         method: "POST",
         body: JSON.stringify({ phone, code }),
       }),
+    logoutPortalOtp: () =>
+      request<{ status: string }>("/api/v1/portal/otp/logout", {
+        method: "POST",
+      }),
     getPortalSession: () => request<PortalSession>("/api/v1/portal/session"),
     getPortalHome: (accessId: string) => request<PortalHome>(`/api/v1/portal/access/${accessId}`),
     getPortalDocumentUrl: (accessId: string, documentId: string) =>
@@ -4392,6 +4623,11 @@ export function createApiClient(opts: {
       request<{ public_path: string }>(`/api/v1/portal/access/${accessId}/quotes/${quoteId}/open`, {
         method: "POST",
       }),
+    getPortalSignedQuotePdf: (accessId: string, quoteId: string) =>
+      request<{ url: string; document_id?: string; filename?: string | null; ephemeral?: boolean }>(
+        `/api/v1/portal/access/${accessId}/quotes/${quoteId}/signed-pdf`,
+        { method: "POST" },
+      ),
     listAudit: (workspaceId: string) =>
       request<AuditItem[]>(`/api/v1/workspaces/${workspaceId}/audit`),
     getSecurityCenter: (workspaceId: string) =>

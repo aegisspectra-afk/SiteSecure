@@ -94,6 +94,13 @@ def test_portal_quote_open_route_registered():
   assert res.status_code in {401, 404}, res.text
 
 
+def test_portal_signed_quote_pdf_route_registered():
+  api = TestClient(app)
+  fake = UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+  res = api.post(f"/api/v1/portal/access/{fake}/quotes/{fake}/signed-pdf")
+  assert res.status_code in {401, 404}, res.text
+
+
 def test_validate_customer_site_ids_rejects_foreign_site():
   from uuid import uuid4
 

@@ -34,6 +34,7 @@ def plan_project_from_quote(
     quote: dict[str, Any] | None,
     workspace_id: str,
     existing_project: dict[str, Any] | None = None,
+    site_id_override: str | None = None,
 ) -> ProjectFromQuotePlan:
     if not quote:
         raise ApiError(404, "NOT_FOUND", "הצעת המחיר לא נמצאה")
@@ -78,7 +79,9 @@ def plan_project_from_quote(
             "להצעת המחיר אין לקוח משויך, ולכן לא ניתן ליצור פרויקט.",
         )
 
-    site_id = quote.get("site_id")
+    # Override: approved quotes often cannot be PATCHed under user RLS; the API may
+    # still open a project with a site chosen at create time.
+    site_id = site_id_override or quote.get("site_id")
     if not site_id:
         raise ApiError(
             409,

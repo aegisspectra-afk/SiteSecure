@@ -10,7 +10,11 @@ from ..deps import service_client
 from ..notify import notify_quote_event, try_notify
 from ..errors import ApiError, MESSAGES
 from ..quote_approve_provision import provision_project_and_job_after_quote_approve
-from ..quote_signature import freeze_approval_on_version, store_quote_signature_document
+from ..quote_signature import (
+    freeze_approval_on_version,
+    store_quote_signature_document,
+    try_persist_signed_quote_pdf,
+)
 from ..quote_tokens import hash_public_token
 from ..rest import as_list
 from ..supabase_service import ServiceClient
@@ -292,7 +296,8 @@ def get_public_quote_pdf(
         download_fn=svc.storage_download_bytes,
     )
     public = attach_logo_bytes(public, logo)
-    pdf_bytes, filename = render_quote_pdf(public)
+    # Public token PDF must match QuoteDocument presentation="public"
+    pdf_bytes, filename = render_quote_pdf(public, presentation="public")
     return pdf_response(pdf_bytes, filename, inline=inline)
 
 
@@ -370,6 +375,16 @@ def approve_public_quote(
         approved_at=str(quote.get("approved_at") or now),
         approved_name=name,
         captured=captured,
+        approved_alternative_id=chosen_alt,
+    )
+    # Reload frozen public snapshot for durable signed PDF + response payload.
+    frozen_public = _public_from_version(_load_version(svc, access))
+    # Best-effort: customer-visible signed PDF. Must not invalidate a persisted signature.
+    signed_pdf = try_persist_signed_quote_pdf(
+        svc,
+        quote=quote,
+        version=int(access["version"]),
+        public_document=frozen_public,
     )
     client_meta = _client_meta(request, body)
     event_meta = {
@@ -386,7 +401,17 @@ def approve_public_quote(
         "signature_document_id": captured.get("document_id"),
         "signature_storage_path": captured.get("storage_path"),
         "signature_checksum": captured.get("checksum"),
+        # Server-authoritative commercial freeze (never trust browser totals).
+        "customer_id": quote.get("customer_id"),
+        "total_gross": quote.get("total_gross"),
+        "currency": quote.get("currency") or frozen_public.get("currency") or "ILS",
+        "quote_number": quote.get("number"),
         **({"chosen_alternative_id": chosen_alt} if chosen_alt else {}),
+        **(
+            {"signed_pdf_document_id": signed_pdf.get("document_id")}
+            if isinstance(signed_pdf, dict) and signed_pdf.get("document_id")
+            else {"signed_pdf_persisted": False}
+        ),
         **client_meta,
     }
     _event(svc, quote, "signed", {**event_meta, "signature_bytes": captured.get("byte_size")})
@@ -402,10 +427,15 @@ def approve_public_quote(
             "source": "public",
             "has_signature": True,
             "signature_document_id": captured.get("document_id"),
+            **(
+                {"signed_pdf_document_id": signed_pdf.get("document_id")}
+                if isinstance(signed_pdf, dict) and signed_pdf.get("document_id")
+                else {}
+            ),
             **client_meta,
         },
     )
-    public = _public_from_version(_load_version(svc, access))
+    public = frozen_public
     public["status"] = "approved"
     public["superseded"] = False
     public["can_approve"] = False
@@ -413,6 +443,8 @@ def approve_public_quote(
     public["approved_at"] = quote.get("approved_at")
     public["approved_name"] = quote.get("approved_name")
     public["signature_captured"] = True
+    if isinstance(signed_pdf, dict) and signed_pdf.get("document_id"):
+        public["signed_pdf_document_id"] = signed_pdf["document_id"]
     return public
 
 

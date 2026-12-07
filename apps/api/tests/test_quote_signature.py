@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import base64
+from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
 from app.errors import ApiError
-from app.quote_signature import parse_signature_data_url
+from app.quote_signature import (
+    _signed_pdf_storage_path,
+    find_customer_signed_quote_pdf,
+    freeze_approval_on_version,
+    parse_signature_data_url,
+    try_persist_signed_quote_pdf,
+)
 
 
 # 1x1 transparent PNG
@@ -67,3 +75,69 @@ def test_pdf_embeds_captured_signature_ink():
     pdf_bytes, filename = render_quote_pdf(doc)
     assert filename.startswith("SITE-SECURE-QUOTE-")
     assert len(pdf_bytes) > 2000
+
+
+def test_signed_pdf_storage_path_is_deterministic():
+    assert _signed_pdf_storage_path("ws1", "q1", 3) == "ws1/quote/q1/signed-v3.pdf"
+
+
+def test_freeze_approval_locks_alternative_id():
+    svc = MagicMock()
+    snapshot = {"public": {"status": "viewed", "number": "Q-1"}}
+    svc.get.return_value = SimpleNamespace(status_code=200, json=lambda: [{"id": "ver1", "snapshot": snapshot}])
+    svc.patch.return_value = SimpleNamespace(status_code=200)
+
+    freeze_approval_on_version(
+        svc,
+        workspace_id="ws1",
+        quote_id="q1",
+        version=2,
+        approved_at="2026-12-04T10:00:00+00:00",
+        approved_name="ישראל",
+        captured={"document_id": "sig1", "image_data_url": _PNG_DATA_URL},
+        approved_alternative_id="alt-9",
+    )
+
+    patched = svc.patch.call_args.args[1]
+    public = patched["snapshot"]["public"]
+    assert public["status"] == "approved"
+    assert public["approved_alternative_id"] == "alt-9"
+    assert public["signature"]["captured"]["document_id"] == "sig1"
+
+
+def test_find_customer_signed_quote_pdf_filters_version():
+    svc = MagicMock()
+    svc.get.return_value = SimpleNamespace(
+        status_code=200,
+        json=lambda: [
+            {
+                "id": "d-old",
+                "mime_type": "application/pdf",
+                "storage_path": "ws/quote/q1/signed-v1.pdf",
+                "original_filename": "SITE-SECURE-QUOTE-Q-v1-signed.pdf",
+            },
+            {
+                "id": "d-new",
+                "mime_type": "application/pdf",
+                "storage_path": "ws/quote/q1/signed-v2.pdf",
+                "original_filename": "SITE-SECURE-QUOTE-Q-v2-signed.pdf",
+            },
+        ],
+    )
+    found = find_customer_signed_quote_pdf(svc, workspace_id="ws", quote_id="q1", version=2)
+    assert found is not None
+    assert found["id"] == "d-new"
+
+
+def test_try_persist_signed_quote_pdf_swallows_errors():
+    svc = MagicMock()
+    svc.get.side_effect = RuntimeError("boom")
+    assert (
+        try_persist_signed_quote_pdf(
+            svc,
+            quote={"id": "q1", "workspace_id": "ws", "number": "Q-1"},
+            version=1,
+            public_document={"number": "Q-1", "status": "approved"},
+        )
+        is None
+    )

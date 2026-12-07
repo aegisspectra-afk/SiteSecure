@@ -47,7 +47,33 @@ def handover_expires_at(*, warranty_ends: date | None, completed_on: date) -> da
     return datetime(end.year, end.month, end.day, 23, 59, 59, tzinfo=UTC)
 
 
-def validate_completion_gates(svc: ServiceClient, workspace_id: str, job: dict[str, Any]) -> list[str]:
+def _delivery_satisfies_signature_gate(delivery: dict[str, Any] | None) -> bool:
+    """Dual-signing: delivery pad / physical print path can replace job-level customer signature."""
+    if not isinstance(delivery, dict):
+        return False
+    mode = str(delivery.get("signing_mode") or "digital").strip()
+    method = str(delivery.get("method") or "").strip()
+    if mode == "physical":
+        return True
+    if method in {"refused_accept", "not_completed"}:
+        return True
+    refusal = delivery.get("refusal") if isinstance(delivery.get("refusal"), dict) else {}
+    if method == "received_refused_sign" or (
+        isinstance(delivery.get("recipient_signature"), dict)
+        and delivery["recipient_signature"].get("refused")
+    ):
+        return bool(refusal.get("received_anyway") or delivery.get("received_anyway"))
+    rsig = delivery.get("recipient_signature") if isinstance(delivery.get("recipient_signature"), dict) else {}
+    return bool(str(rsig.get("image_data_url") or "").strip())
+
+
+def validate_completion_gates(
+    svc: ServiceClient,
+    workspace_id: str,
+    job: dict[str, Any],
+    *,
+    delivery: dict[str, Any] | None = None,
+) -> list[str]:
     """Return Hebrew blockers; empty means ok to complete."""
     job_id = str(job["id"])
     blockers: list[str] = []
@@ -88,7 +114,10 @@ def validate_completion_gates(svc: ServiceClient, workspace_id: str, job: dict[s
                 blockers.append(f"{label} — התמונה לא נמצאה")
 
     sig_id = job.get("customer_signature_document_id")
-    if not sig_id:
+    delivery_ok = _delivery_satisfies_signature_gate(delivery)
+    if delivery_ok:
+        pass
+    elif not sig_id:
         blockers.append("חתימת לקוח")
     else:
         docs = as_list(
@@ -586,6 +615,9 @@ def complete_installation(
     completion_notes: str | None,
     idempotency_key: str,
     web_public_url: str,
+    delivery: dict[str, Any] | None = None,
+    actor_name: str | None = None,
+    actor_role: str | None = None,
 ) -> dict[str, Any]:
     """Run the DEMO-5 completion chain. Caller already authorized jobs.complete."""
     job_id = str(job["id"])
@@ -607,7 +639,7 @@ def complete_installation(
     if job.get("status") == "completed":
         raise ApiError(409, "JOB_ALREADY_COMPLETED", "העבודה כבר הושלמה")
 
-    blockers = validate_completion_gates(svc, workspace_id, job)
+    blockers = validate_completion_gates(svc, workspace_id, job, delivery=delivery)
     if blockers:
         raise ApiError(
             409,
@@ -831,6 +863,45 @@ def complete_installation(
             )
             outbound = existing_out[0] if existing_out else {}
 
+        delivery_block = None
+        if delivery is not None:
+            from .handover_delivery import normalize_delivery_payload
+
+            site_address_fallback = None
+            if job.get("site_id"):
+                site_rows = as_list(
+                    svc.get(
+                        "sites",
+                        params={
+                            "id": f"eq.{job['site_id']}",
+                            "workspace_id": f"eq.{workspace_id}",
+                            "select": "address",
+                            "limit": "1",
+                        },
+                    )
+                )
+                if site_rows:
+                    addr = site_rows[0].get("address")
+                    if isinstance(addr, dict):
+                        site_address_fallback = ", ".join(
+                            str(p).strip()
+                            for p in (
+                                addr.get("line") or addr.get("street") or addr.get("formatted"),
+                                addr.get("city"),
+                            )
+                            if p
+                        )
+                    elif isinstance(addr, str):
+                        site_address_fallback = addr.strip()
+            delivery_block = normalize_delivery_payload(
+                delivery,
+                actor_id=actor,
+                actor_name=actor_name,
+                actor_role=actor_role,
+                company_name=(ws.get("name") if isinstance(ws, dict) else None),
+                site_address_fallback=site_address_fallback,
+            )
+
         result = {
             "warranty_id": str(warranty.get("id") or ""),
             "equipment_ids": equipment_ids,
@@ -843,6 +914,20 @@ def complete_installation(
             "warranty_pending_period": months is None,
             "request": {"completion_notes": completion_notes},
         }
+        if delivery_block is not None:
+            result["delivery"] = delivery_block
+        # Freeze legal declarations for this certificate (later template edits must not rewrite it).
+        from .handover_legal import snapshot_legal_template
+
+        settings_for_legal = as_list(
+            svc.get(
+                "workspace_settings",
+                params={"workspace_id": f"eq.{workspace_id}", "select": "branding", "limit": "1"},
+            )
+        )
+        result["legal_snapshot"] = snapshot_legal_template(
+            settings_row=settings_for_legal[0] if settings_for_legal else None
+        )
         svc.patch(
             "jobs",
             {"completion_result": {k: v for k, v in result.items() if k != "handover_token"}},
@@ -896,9 +981,13 @@ def assemble_handover_document(svc: ServiceClient, access: dict) -> dict[str, An
             },
         )
     )
-    branding = (settings_rows[0].get("branding") if settings_rows else None) or {}
+    settings_row = settings_rows[0] if settings_rows else {}
+    branding = (settings_row.get("branding") if isinstance(settings_row, dict) else None) or {}
     if not isinstance(branding, dict):
         branding = {}
+    # Legal overlay lives under branding.handover.legal (no migration).
+    if isinstance(settings_row, dict):
+        settings_row = {**settings_row, "branding": branding}
 
     # Free plan: handover certificate always SITE SECURE branded (no installer brand).
     from .authz.capabilities import plan_capability_enabled
@@ -916,7 +1005,8 @@ def assemble_handover_document(svc: ServiceClient, access: dict) -> dict[str, An
     )
     if sub_rows:
         plan_key = str(sub_rows[0].get("plan_key") or "free")
-    if not plan_capability_enabled(plan_key, "branding.custom_handover"):
+    free_branding = not plan_capability_enabled(plan_key, "branding.custom_handover")
+    if free_branding:
         branding = {
             "display_name": "SITE SECURE",
             "brand_name": "SITE SECURE",
@@ -956,7 +1046,9 @@ def assemble_handover_document(svc: ServiceClient, access: dict) -> dict[str, An
         )
         site = rows[0] if rows else {}
 
-    tech_name = None
+    from .documents.formatters import format_date_he, format_datetime_he_il
+
+    # Technician + team: assignees first, then completed_by profile (never invent names).
     assignees = as_list(
         svc.get(
             "assignments",
@@ -964,26 +1056,38 @@ def assemble_handover_document(svc: ServiceClient, access: dict) -> dict[str, An
                 "resource_type": "eq.job",
                 "resource_id": f"eq.{job_id}",
                 "workspace_id": f"eq.{workspace_id}",
-                "select": "user_id",
-                "limit": "5",
+                "unassigned_at": "is.null",
+                "select": "user_id,created_at",
+                "order": "created_at.asc",
+                "limit": "20",
             },
         )
     )
-    if assignees:
-        # profiles table
+    profile_ids = [str(a["user_id"]) for a in assignees if a.get("user_id")]
+    completed_by = str(job.get("completed_by") or "").strip()
+    if completed_by and completed_by not in profile_ids:
+        profile_ids.append(completed_by)
+    names_by_id: dict[str, str] = {}
+    if profile_ids:
         profiles = as_list(
             svc.get(
                 "profiles",
                 params={
-                    "id": f"eq.{assignees[0]['user_id']}",
-                    "select": "full_name",
-                    "limit": "1",
+                    "id": f"in.({','.join(profile_ids)})",
+                    "select": "id,full_name",
                 },
             )
         )
-        if profiles:
-            tech_name = profiles[0].get("full_name")
+        for p in profiles:
+            label = (p.get("full_name") or "").strip()
+            if label:
+                names_by_id[str(p["id"])] = label
+    team_names = [names_by_id[str(a["user_id"])] for a in assignees if names_by_id.get(str(a.get("user_id")))]
+    tech_name = team_names[0] if team_names else names_by_id.get(completed_by)
 
+    equipment_select = (
+        "name,manufacturer,model,serial,asset_code,category,location_note,status"
+    )
     equipment: list[dict[str, Any]] = []
     if job.get("project_id"):
         equipment = as_list(
@@ -992,19 +1096,22 @@ def assemble_handover_document(svc: ServiceClient, access: dict) -> dict[str, An
                 params={
                     "workspace_id": f"eq.{workspace_id}",
                     "project_id": f"eq.{job['project_id']}",
-                    "select": "name,manufacturer,model,asset_code,category",
+                    "select": equipment_select,
+                    "order": "created_at.asc",
                     "limit": "200",
                 },
             )
         )
-    elif job.get("site_id"):
+    # Field jobs list by site; fall back so site-linked assets still appear on the certificate.
+    if not equipment and job.get("site_id"):
         equipment = as_list(
             svc.get(
                 "equipment",
                 params={
                     "workspace_id": f"eq.{workspace_id}",
                     "site_id": f"eq.{job['site_id']}",
-                    "select": "name,manufacturer,model,asset_code,category",
+                    "select": equipment_select,
+                    "order": "created_at.asc",
                     "limit": "200",
                 },
             )
@@ -1016,21 +1123,39 @@ def assemble_handover_document(svc: ServiceClient, access: dict) -> dict[str, An
             params={
                 "workspace_id": f"eq.{workspace_id}",
                 "job_id": f"eq.{job_id}",
-                "select": "id,number,status,starts_on,ends_on,title,type",
+                "select": "id,number,status,starts_on,ends_on,title,type,policy",
                 "limit": "1",
             },
         )
     )
     warranty = warranties[0] if warranties else None
     warranty_label = None
+    warranty_public: dict[str, Any] | None = None
     if warranty:
-        if warranty.get("status") == "draft":
+        starts_disp = format_date_he(warranty.get("starts_on")) or None
+        ends_disp = format_date_he(warranty.get("ends_on")) or None
+        if warranty.get("status") == "draft" or not (warranty.get("starts_on") and warranty.get("ends_on")):
             warranty_label = "ממתין להגדרת תקופה"
+            warranty_public = {
+                "number": warranty.get("number"),
+                "status": warranty.get("status") or "draft",
+                "pending_period": True,
+            }
         else:
             warranty_label = (
-                f"{warranty.get('number') or ''} · "
-                f"{warranty.get('starts_on') or ''}–{warranty.get('ends_on') or ''}"
+                f"{warranty.get('number') or ''} · {starts_disp or ''}–{ends_disp or ''}"
             ).strip(" ·")
+            warranty_public = {
+                "number": warranty.get("number"),
+                "status": warranty.get("status"),
+                "starts_on": warranty.get("starts_on"),
+                "ends_on": warranty.get("ends_on"),
+                "starts_on_display": starts_disp,
+                "ends_on_display": ends_disp,
+                "title": warranty.get("title"),
+                "type": warranty.get("type"),
+                "pending_period": False,
+            }
 
     checklist = as_list(
         svc.get(
@@ -1059,32 +1184,123 @@ def assemble_handover_document(svc: ServiceClient, access: dict) -> dict[str, An
     elif isinstance(raw_addr, str):
         site_address = raw_addr.strip()
 
-    company = {
-        "brand_name": branding.get("display_name") or branding.get("brand_name") or (ws[0].get("name") if ws else None),
-        "name": ws[0].get("name") if ws else None,
-        "logo_url": branding.get("logo_url"),
-        "brand_primary": branding.get("brand_primary") or branding.get("primary_color"),
-        "phone": branding.get("phone"),
-    }
+    project_name = None
+    project_number = None
+    if job.get("project_id"):
+        projects = as_list(
+            svc.get(
+                "projects",
+                params={
+                    "id": f"eq.{job['project_id']}",
+                    "workspace_id": f"eq.{workspace_id}",
+                    "select": "id,name,number",
+                    "limit": "1",
+                },
+            )
+        )
+        if projects:
+            project_name = (projects[0].get("name") or "").strip() or None
+            project_number = (projects[0].get("number") or "").strip() or None
+
+    from .documents.company_profile import company_block_from_profile, normalize_company_profile
+    from .handover_legal import public_legal_projection, snapshot_legal_template
+
+    workspace_row = ws[0] if ws else {"name": None}
+    if free_branding:
+        company = {
+            "brand_name": "SITE SECURE",
+            "display_name": "SITE SECURE",
+            "name": "SITE SECURE",
+            "legal_name": "SITE SECURE",
+            "logo_url": None,
+            "brand_primary": None,
+            "phone": None,
+            "platform_branded": True,
+        }
+    else:
+        profile = normalize_company_profile(workspace_row, branding)
+        company = company_block_from_profile(profile)
+        company["platform_branded"] = False
+        # Ensure brand_name for PDF header
+        company.setdefault(
+            "brand_name",
+            company.get("display_name") or company.get("name") or workspace_row.get("name"),
+        )
+
+    completed_raw = job.get("completed_at")
+    started_raw = job.get("started_at")
+    signed_raw = job.get("customer_signed_at")
+    doc_status = "signed" if signed_raw else "issued"
+    customer_notes = (job.get("completion_notes") or "").strip() or None
+
+    cr = job.get("completion_result") if isinstance(job.get("completion_result"), dict) else {}
+    # Immutable: prefer frozen snapshot from completion_result so later template edits never rewrite old certs.
+    legal_snap = cr.get("legal_snapshot") if isinstance(cr.get("legal_snapshot"), dict) else None
+    if not legal_snap:
+        legal_snap = snapshot_legal_template(settings_row=settings_row if isinstance(settings_row, dict) else None)
+        # Persist once so subsequent template changes cannot rewrite issued certificates.
+        try:
+            new_cr = {**cr, "legal_snapshot": legal_snap}
+            svc.patch(
+                "jobs",
+                {"completion_result": new_cr},
+                params={"id": f"eq.{job_id}", "workspace_id": f"eq.{workspace_id}"},
+            )
+        except Exception:
+            pass
 
     return {
         "number": job.get("number"),
+        "title": job.get("title"),
+        "kind": job.get("kind"),
+        "status": doc_status,
+        "status_label": "נחתם על ידי הלקוח" if doc_status == "signed" else "הונפק",
+        "page_count_hint": 2,
         "company": company,
-        "customer": {"display_name": customer.get("display_name")},
+        "customer": {
+            "display_name": customer.get("display_name"),
+            "phone": customer.get("phone"),
+            "email": customer.get("email"),
+        },
         "site": {"name": site.get("name"), "address": site_address},
+        "project": (
+            {
+                "id": job.get("project_id"),
+                "name": project_name,
+                "number": project_number,
+            }
+            if (project_name or project_number or job.get("project_id"))
+            else None
+        ),
+        "ids": {
+            "workspace_id": workspace_id,
+            "job_id": job_id,
+            "customer_id": job.get("customer_id"),
+            "site_id": job.get("site_id"),
+            "project_id": job.get("project_id"),
+        },
         "technician_name": tech_name,
-        "completed_at": job.get("completed_at"),
+        "team": team_names,
+        "started_at": started_raw,
+        "started_at_display": format_datetime_he_il(started_raw) or None,
+        "completed_at": completed_raw,
+        "completed_at_display": format_datetime_he_il(completed_raw) or None,
+        "issued_at_display": format_datetime_he_il(completed_raw) or None,
         "warranty_label": warranty_label,
-        "warranty": warranty,
+        "warranty": warranty_public,
         "equipment": [
             {
                 "name": e.get("name"),
+                "category": e.get("category"),
                 "manufacturer": e.get("manufacturer"),
                 "model": e.get("model"),
+                "serial": e.get("serial"),
                 "asset_code": e.get("asset_code"),
+                "location_note": e.get("location_note"),
                 "qty": 1,
             }
             for e in equipment
+            if (e.get("name") or "").strip()
         ],
         "checklist_summary": {"done": done, "not_applicable": na, "total": total},
         "checklist": [
@@ -1092,9 +1308,160 @@ def assemble_handover_document(svc: ServiceClient, access: dict) -> dict[str, An
                 "label": c.get("label_he"),
                 "done": bool(c.get("completed")),
                 "not_applicable": bool(c.get("not_applicable")),
+                "required": bool(c.get("required")),
+                "status": (
+                    "done"
+                    if c.get("completed")
+                    else ("na" if c.get("not_applicable") else "pending")
+                ),
             }
             for c in checklist
+            if (c.get("label_he") or "").strip()
         ],
+        "customer_notes": customer_notes,
         "signer_name": job.get("customer_signer_name"),
-        "signed_at": job.get("customer_signed_at"),
+        "signed_at": signed_raw,
+        "signed_at_display": format_datetime_he_il(signed_raw) or None,
+        "technician_signed_name": tech_name,
+        "technician_signed_at_display": format_datetime_he_il(completed_raw) or None,
+        "delivery": _public_delivery_from_job(job),
+        "legal": public_legal_projection(legal_snap),
+        "legal_snapshot": legal_snap,
+    }
+
+
+def _public_delivery_from_job(job: dict[str, Any]) -> dict[str, Any] | None:
+    from .handover_delivery import public_delivery_projection
+
+    cr = job.get("completion_result") if isinstance(job.get("completion_result"), dict) else {}
+    return public_delivery_projection(cr.get("delivery") if isinstance(cr.get("delivery"), dict) else None)
+
+
+def handover_readiness_issues(svc: ServiceClient, workspace_id: str, job: dict[str, Any]) -> list[dict[str, str]]:
+    """Internal gates before treating a handover certificate as final/complete."""
+    issues: list[dict[str, str]] = []
+    job_id = str(job.get("id") or "")
+    if job.get("status") != "completed":
+        issues.append({"code": "job_not_completed", "message": "יש להשלים את העבודה לפני הפקת תעודה סופית"})
+        return issues
+
+    assignees = as_list(
+        svc.get(
+            "assignments",
+            params={
+                "resource_type": "eq.job",
+                "resource_id": f"eq.{job_id}",
+                "workspace_id": f"eq.{workspace_id}",
+                "unassigned_at": "is.null",
+                "select": "user_id",
+                "limit": "20",
+            },
+        )
+    )
+    profile_ids = [str(a["user_id"]) for a in assignees if a.get("user_id")]
+    completed_by = str(job.get("completed_by") or "").strip()
+    if completed_by:
+        profile_ids.append(completed_by)
+    tech_ok = False
+    if profile_ids:
+        profiles = as_list(
+            svc.get(
+                "profiles",
+                params={"id": f"in.({','.join(sorted(set(profile_ids)))})", "select": "id,full_name"},
+            )
+        )
+        tech_ok = any((p.get("full_name") or "").strip() for p in profiles)
+    if not tech_ok:
+        issues.append({"code": "technician_missing", "message": "חסר שם טכנאי — שייכו טכנאי או עדכנו פרופיל לפני הפקה סופית"})
+
+    warranties = as_list(
+        svc.get(
+            "warranties",
+            params={
+                "workspace_id": f"eq.{workspace_id}",
+                "job_id": f"eq.{job_id}",
+                "select": "id,status,starts_on,ends_on",
+                "limit": "1",
+            },
+        )
+    )
+    warranty = warranties[0] if warranties else None
+    if not warranty or warranty.get("status") == "draft" or not (warranty.get("starts_on") and warranty.get("ends_on")):
+        issues.append({"code": "warranty_period_missing", "message": "לא הוגדרה תקופת אחריות — יש להשלים לפני מסמך סופי"})
+
+    equipment: list[dict[str, Any]] = []
+    if job.get("project_id"):
+        equipment = as_list(
+            svc.get(
+                "equipment",
+                params={
+                    "workspace_id": f"eq.{workspace_id}",
+                    "project_id": f"eq.{job['project_id']}",
+                    "select": "id",
+                    "limit": "1",
+                },
+            )
+        )
+    elif job.get("site_id"):
+        equipment = as_list(
+            svc.get(
+                "equipment",
+                params={
+                    "workspace_id": f"eq.{workspace_id}",
+                    "site_id": f"eq.{job['site_id']}",
+                    "select": "id",
+                    "limit": "1",
+                },
+            )
+        )
+    if not equipment:
+        issues.append({"code": "equipment_empty", "message": "לא משויך ציוד להתקנה — בדקו לפני מסירה ללקוח"})
+
+    cr = job.get("completion_result") if isinstance(job.get("completion_result"), dict) else {}
+    delivery_snap = cr.get("delivery") if isinstance(cr.get("delivery"), dict) else None
+    if not job.get("customer_signature_document_id") and not _delivery_satisfies_signature_gate(delivery_snap):
+        issues.append({"code": "customer_signature_missing", "message": "חסרה חתימת לקוח על העבודה"})
+
+    return issues
+
+
+def resolve_job_handover_link(svc: ServiceClient, workspace_id: str, job: dict[str, Any]) -> dict[str, Any]:
+    """Active public link + readiness for office/field UI (no raw token)."""
+    job_id = str(job.get("id") or "")
+    access_rows = as_list(
+        svc.get(
+            "handover_public_access",
+            params={
+                "workspace_id": f"eq.{workspace_id}",
+                "job_id": f"eq.{job_id}",
+                "revoked_at": "is.null",
+                "select": "id,expires_at,created_at,revoked_at",
+                "order": "created_at.desc",
+                "limit": "1",
+            },
+        )
+    )
+    access = access_rows[0] if access_rows else None
+    link_active = False
+    expires_at = None
+    if access:
+        expires_at = access.get("expires_at")
+        try:
+            exp = datetime.fromisoformat(str(expires_at or "").replace("Z", "+00:00"))
+            if exp.tzinfo is None:
+                exp = exp.replace(tzinfo=UTC)
+            link_active = exp >= datetime.now(UTC)
+        except ValueError:
+            link_active = False
+
+    cr = job.get("completion_result") if isinstance(job.get("completion_result"), dict) else {}
+    handover_url = cr.get("handover_url") if link_active else None
+    issues = handover_readiness_issues(svc, workspace_id, job)
+    return {
+        "handover_url": handover_url,
+        "expires_at": expires_at if link_active else None,
+        "link_active": bool(handover_url and link_active),
+        "document_status": "signed" if job.get("customer_signed_at") else ("issued" if job.get("status") == "completed" else "draft"),
+        "ready_for_final": len(issues) == 0,
+        "issues": issues,
     }

@@ -251,6 +251,7 @@ def _public_access(row: dict, invite: dict | None, *, site_ids: list[str] | None
         "status": status,
         "contact_id": row.get("contact_id"),
         "last_login_at": row.get("last_login_at"),
+        "created_at": row.get("created_at"),
         "expires_at": expires if status in {"invited", "expired"} else None,
         "scope": scope,
     }
@@ -917,6 +918,118 @@ def portal_open_quote(
         )
     )
     return {"public_path": f"/q/{token}"}
+
+
+@router.post("/portal/access/{access_id}/quotes/{quote_id}/signed-pdf")
+def portal_signed_quote_pdf(
+    access_id: UUID,
+    quote_id: UUID,
+    auth: Annotated[PortalAuth, Depends(portal_auth_flexible)],
+    service: Annotated[ServiceClient, Depends(service_client)],
+) -> dict:
+    """Return a short-lived download URL for the customer-visible signed quote PDF.
+
+    Uses the stored customer document when present; otherwise regenerates from the
+    frozen quote_versions snapshot and persists best-effort. Does not mint a public
+    quote token — portal auth remains a separate boundary.
+    """
+    from ..documents.logo import attach_logo_bytes, resolve_logo_bytes
+    from ..quote_pdf import render_quote_pdf
+    from ..quote_signature import (
+        find_customer_signed_quote_pdf,
+        try_persist_signed_quote_pdf,
+    )
+
+    grant = require_portal_grant(service, auth, access_id)
+    if not has_capability(grant, "portal.quotes.view"):
+        raise ApiError(404, "NOT_FOUND", MESSAGES["NOT_FOUND"])
+    owned = _ownership_ids(service, grant)
+    if str(quote_id) not in owned["quote_ids"]:
+        raise ApiError(404, "NOT_FOUND", MESSAGES["NOT_FOUND"])
+
+    rows = as_list(
+        service.get(
+            "quotes",
+            params={
+                "id": f"eq.{quote_id}",
+                "workspace_id": f"eq.{grant['workspace_id']}",
+                "deleted_at": "is.null",
+                "select": "id,workspace_id,customer_id,number,status,version,approved_at,approved_name",
+                "limit": "1",
+            },
+        )
+    )
+    if not rows:
+        raise ApiError(404, "NOT_FOUND", MESSAGES["NOT_FOUND"])
+    quote = rows[0]
+    status = str(quote.get("status") or "")
+    if status != "approved" or not (quote.get("approved_name") or quote.get("approved_at")):
+        raise ApiError(404, "NOT_FOUND", MESSAGES["NOT_FOUND"])
+
+    version = int(quote.get("version") or 1)
+    workspace_id = str(quote["workspace_id"])
+    doc = find_customer_signed_quote_pdf(
+        service, workspace_id=workspace_id, quote_id=str(quote_id), version=version
+    )
+    if not doc:
+        version_rows = as_list(
+            service.get(
+                "quote_versions",
+                params={
+                    "quote_id": f"eq.{quote_id}",
+                    "workspace_id": f"eq.{workspace_id}",
+                    "version": f"eq.{version}",
+                    "select": "snapshot",
+                    "limit": "1",
+                },
+            )
+        )
+        if not version_rows:
+            raise ApiError(404, "NOT_FOUND", MESSAGES["NOT_FOUND"])
+        snapshot = version_rows[0].get("snapshot") if isinstance(version_rows[0], dict) else None
+        public = dict((snapshot or {}).get("public") or {}) if isinstance(snapshot, dict) else {}
+        if not public:
+            raise ApiError(404, "NOT_FOUND", MESSAGES["NOT_FOUND"])
+        public["status"] = "approved"
+        public["approved_at"] = quote.get("approved_at") or public.get("approved_at")
+        public["approved_name"] = quote.get("approved_name") or public.get("approved_name")
+        stored = try_persist_signed_quote_pdf(
+            service, quote=quote, version=version, public_document=public
+        )
+        if stored and stored.get("document_id"):
+            doc = {
+                "id": stored["document_id"],
+                "storage_bucket": stored.get("storage_bucket") or "documents",
+                "storage_path": stored.get("storage_path"),
+            }
+        else:
+            # Last resort: regenerate in-memory and upload a one-shot path via store helper failure
+            # is already covered — fall through with ephemeral upload for download URL only.
+            for banned in ("cost_total", "margin_amount", "margin_percent", "internal_notes", "cost"):
+                public.pop(banned, None)
+            logo = resolve_logo_bytes(
+                company=public.get("company") if isinstance(public.get("company"), dict) else None,
+                download_fn=service.storage_download_bytes,
+            )
+            public = attach_logo_bytes(public, logo)
+            pdf_bytes, filename = render_quote_pdf(public, presentation="public")
+            ephemeral_path = f"{workspace_id}/quote/{quote_id}/portal-signed-v{version}-{uuid.uuid4().hex[:8]}.pdf"
+            service.storage_upload_bytes("documents", ephemeral_path, pdf_bytes, "application/pdf")
+            return {
+                "url": service.storage_sign_download("documents", ephemeral_path, expires_in=60),
+                "filename": filename,
+                "ephemeral": True,
+            }
+
+    bucket = str(doc.get("storage_bucket") or "")
+    path = str(doc.get("storage_path") or "")
+    if bucket not in PORTAL_DOCUMENT_BUCKETS or not path:
+        raise ApiError(404, "NOT_FOUND", MESSAGES["NOT_FOUND"])
+    return {
+        "url": service.storage_sign_download(bucket, path, expires_in=60),
+        "document_id": doc.get("id"),
+        "filename": doc.get("original_filename"),
+    }
 
 
 def _workspace_brand(service: ServiceClient, workspace_id: str) -> str:

@@ -6,7 +6,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Header, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..config import Settings, get_settings
@@ -18,6 +18,7 @@ from ..portal_otp import (
     debug_otp_response,
     hash_portal_session_token,
     is_local_portal_debug,
+    is_portal_bearer_token,
     log_otp_code_local,
     mint_otp_code,
     mint_portal_session_token,
@@ -264,3 +265,29 @@ def portal_otp_verify(
     if is_local_portal_debug(settings):
         out["debug_code"] = code
     return out
+
+
+@router.post("/logout")
+def portal_otp_logout(
+    authorization: Annotated[str | None, Header()] = None,
+    service: Annotated[ServiceClient, Depends(service_client)] = None,
+) -> dict:
+    """Revoke the current portal bearer session (idempotent)."""
+    if not authorization or not authorization.lower().startswith("bearer "):
+        return {"status": "ok"}
+    token = authorization.split(" ", 1)[1].strip()
+    if not is_portal_bearer_token(token):
+        return {"status": "ok"}
+    digest = hash_portal_session_token(token)
+    rows = _safe_rows(
+        service,
+        "portal_sessions",
+        {"token_hash": f"eq.{digest}", "select": "id,revoked_at", "limit": "1"},
+    )
+    if rows and not rows[0].get("revoked_at"):
+        service.patch(
+            "portal_sessions",
+            {"revoked_at": now_utc().isoformat()},
+            params={"id": f"eq.{rows[0]['id']}"},
+        )
+    return {"status": "ok"}

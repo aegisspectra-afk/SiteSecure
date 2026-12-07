@@ -280,6 +280,69 @@ def list_equipment(
     return {"items": [_equipment_out(row).model_dump() for row in rows]}
 
 
+@router.get("/equipment/catalog-options")
+def list_equipment_catalog_options(
+    workspace_id: UUID,
+    client: Annotated[UserClient, Depends(user_client)],
+    user: Annotated[dict, Depends(current_user)],
+    q: str | None = Query(default=None),
+    limit: int = Query(default=12, ge=1, le=50),
+):
+    """Field-safe catalog picker for associating installed assets (no prices / commercial UI).
+
+    Allowed with systems.edit so technicians can pick products without catalog.view.
+    """
+    ctx = _ctx(client, user, workspace_id)
+    require(ctx, "systems.edit")
+    params: dict[str, str] = {
+        "workspace_id": f"eq.{workspace_id}",
+        "is_active": "eq.true",
+        "select": "id,name,sku,manufacturer,model,kind,category_id",
+        "order": "created_at.desc,id.desc",
+        "limit": str(limit),
+    }
+    safe = (q or "").replace(",", " ").replace("*", " ").replace("(", " ").replace(")", " ").strip()
+    if safe:
+        params["or"] = (
+            f"(name.ilike.*{safe}*,sku.ilike.*{safe}*,"
+            f"manufacturer.ilike.*{safe}*,model.ilike.*{safe}*)"
+        )
+        params["order"] = "name.asc,id.asc"
+    rows = as_list(client.get("products", params=params))
+    category_ids = sorted({str(r.get("category_id")) for r in rows if r.get("category_id")})
+    cat_by_id: dict[str, dict] = {}
+    if category_ids:
+        cats = as_list(
+            client.get(
+                "product_categories",
+                params={
+                    "workspace_id": f"eq.{workspace_id}",
+                    "id": f"in.({','.join(category_ids)})",
+                    "select": "id,key,name_he",
+                    "limit": str(max(len(category_ids), 1)),
+                },
+            )
+        )
+        cat_by_id = {str(c["id"]): c for c in cats if c.get("id")}
+    items = []
+    for row in rows:
+        cat = cat_by_id.get(str(row.get("category_id") or ""))
+        items.append(
+            {
+                "id": str(row.get("id") or ""),
+                "name": str(row.get("name") or ""),
+                "sku": str(row.get("sku") or ""),
+                "manufacturer": row.get("manufacturer"),
+                "model": row.get("model"),
+                "kind": row.get("kind"),
+                "category_id": row.get("category_id"),
+                "category_key": (cat or {}).get("key"),
+                "category_name": (cat or {}).get("name_he"),
+            }
+        )
+    return {"items": items}
+
+
 @router.post("/equipment", response_model=EquipmentOut)
 def create_equipment(
     workspace_id: UUID,

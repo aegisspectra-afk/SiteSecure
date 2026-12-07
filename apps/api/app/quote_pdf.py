@@ -15,7 +15,7 @@ from fpdf import FPDF
 from fpdf.enums import TableCellFillMode, XPos, YPos
 from fpdf.fonts import FontFace
 
-from .documents.formatters import format_date_he, format_money
+from .documents.formatters import format_date_he, format_date_he_public, format_money, format_money_public
 
 FONTS_DIR = Path(__file__).resolve().parent / "assets" / "fonts"
 FONT_REGULAR = FONTS_DIR / "DejaVuSans.ttf"
@@ -402,17 +402,58 @@ def _line_description(item: dict) -> str:
     return "\n".join(p for p in parts if p)
 
 
-def render_quote_pdf(document: dict) -> tuple[bytes, str]:
+def render_quote_pdf(document: dict, *, presentation: str | None = None) -> tuple[bytes, str]:
+    """Render A4 quote PDF.
+
+    ``presentation``:
+      - ``public`` — match customer web QuoteDocument (מאת/עבור, no SKU, summary strip)
+      - ``staff`` — internal/export letterhead (default)
+    """
     document = _scrub_internal(document)
     company = document.get("company") or {}
     customer = document.get("customer") or {}
     site = document.get("site") or {}
     tpl = document.get("pdf_template") if isinstance(document.get("pdf_template"), dict) else {}
 
+    raw_presentation = (
+        presentation
+        or document.get("_document_presentation")
+        or document.get("document_presentation")
+        or "staff"
+    )
+    is_public = str(raw_presentation).strip().lower() == "public"
+
     def _flag(key: str, default: bool = True) -> bool:
         if key not in tpl:
             return default
         return bool(tpl.get(key))
+
+    brand = _txt(company.get("brand_name") or company.get("display_name") or company.get("name")) or "—"
+    legal = _txt(company.get("legal_name") or company.get("name"))
+    number = _txt(document.get("number")) or "—"
+    version = document.get("version") or 1
+    currency = _txt(document.get("currency")) or "ILS"
+    status = _txt(document.get("status"))
+    status_label = _status_he(status)
+    title, lead = _split_intro(document)
+
+    money_fmt = format_money_public if is_public else format_money
+    date_fmt = format_date_he_public if is_public else format_date_he
+
+    def money(value: object, cur: str | None = None) -> str:
+        return money_fmt(value, cur or currency)
+
+    def money_cell(value: object, cur: str | None = None) -> str:
+        try:
+            amount = float(value or 0)
+        except (TypeError, ValueError):
+            amount = 0.0
+        if abs(amount) < 0.005:
+            return "כלול"
+        return money(amount, cur)
+
+    def date_he(value: object) -> str:
+        return date_fmt(value)
 
     use_company_colors = _flag("useCompanyColors", True) and not _flag("overrideColors", False)
     if use_company_colors:
@@ -426,14 +467,6 @@ def render_quote_pdf(document: dict) -> tuple[bytes, str]:
     )
     total_bg = accent
 
-    brand = _txt(company.get("brand_name") or company.get("display_name") or company.get("name")) or "—"
-    legal = _txt(company.get("legal_name") or company.get("name"))
-    number = _txt(document.get("number")) or "—"
-    version = document.get("version") or 1
-    currency = _txt(document.get("currency")) or "ILS"
-    status = _txt(document.get("status"))
-    status_label = _status_he(status)
-    title, lead = _split_intro(document)
     customer_name = _txt(customer.get("display_name"))
     site_name = _txt(site.get("name") or document.get("project_name"))
     raw_addr = site.get("address")
@@ -444,6 +477,12 @@ def render_quote_pdf(document: dict) -> tuple[bytes, str]:
     site_addr = _txt(document.get("project_address") or addr_from_site)
     if site_name and title and site_name == title:
         site_name = ""
+    system_summary = _txt(document.get("system_summary"))
+    company_phone = _txt(company.get("phone"))
+    company_email = _txt(company.get("email"))
+    customer_phone = _txt(customer.get("phone"))
+    bn_label = _txt(company.get("business_number_label")) or "ח.פ."
+    bn_value = _txt(company.get("business_number"))
 
     show_footer_id = _flag("footerCompanyIdentity", True)
     footer_bits = (
@@ -452,12 +491,12 @@ def render_quote_pdf(document: dict) -> tuple[bytes, str]:
             for p in (
                 legal or brand,
                 (
-                    f"{_txt(company.get('business_number_label'))} {_ltr(company.get('business_number'))}"
-                    if _txt(company.get("business_number")) and _flag("showBusinessNumber", True)
+                    f"{bn_label} {_ltr(bn_value)}"
+                    if bn_value and _flag("showBusinessNumber", True)
                     else ""
                 ),
-                _txt(company.get("phone")) if _flag("headerContact", True) else "",
-                _txt(company.get("email")) if _flag("headerContact", True) else "",
+                company_phone if _flag("headerContact", True) else "",
+                company_email if _flag("headerContact", True) else "",
             )
             if p
         )
@@ -475,150 +514,262 @@ def render_quote_pdf(document: dict) -> tuple[bytes, str]:
     pdf.add_page()
     pdf.set_text_color(*INK)
 
-    header_top = pdf.get_y()
-    logo_h = 0.0
-    if _flag("headerLogo", True) and _flag("showLogo", True):
-        logo_h = _draw_logo(pdf, company)
-
-    pdf.set_xy(pdf.l_margin, header_top)
-    pdf.set_text_color(*accent)
-    _font(pdf, size=16, bold=True)
-    pdf.cell(pdf.epw * 0.42, 7, text="הצעת מחיר", align="L")
-    pdf.set_xy(pdf.l_margin, header_top + 7)
-    pdf.set_text_color(*INK)
-    _font(pdf, size=13, bold=True)
-    pdf.set_text_shaping(False)
-    pdf.cell(pdf.epw * 0.42, 6, text=_ltr(number), align="L")
-    pdf.set_text_shaping(use_shaping_engine=True, direction="rtl")
     issued = (
-        _date_he(document.get("issued_at") or document.get("sent_at") or document.get("created_at"))
+        date_he(document.get("issued_at") or document.get("sent_at") or document.get("created_at"))
         if _flag("showIssuedDate", True)
         else ""
     )
-    until = _date_he(document.get("valid_until")) if _flag("showQuoteValidity", True) else ""
-    pdf.set_xy(pdf.l_margin, header_top + 13)
-    pdf.set_text_color(*MUTED)
-    _font(pdf, size=8.5)
-    meta_l = " · ".join(m for m in (issued, f"בתוקף עד {until}" if until else "") if m)
-    if meta_l:
-        pdf.cell(pdf.epw * 0.42, 4.5, text=meta_l, align="L")
+    until = date_he(document.get("valid_until")) if _flag("showQuoteValidity", True) else ""
 
-    company_x = pdf.l_margin + pdf.epw * 0.45
-    if logo_h:
-        pdf.set_y(header_top + logo_h + 1)
+    if is_public:
+        # ── Public document header (parity with QuoteDocument presentation=public) ──
+        header_top = pdf.get_y()
+        logo_h = 0.0
+        if _flag("headerLogo", True) and _flag("showLogo", True):
+            logo_h = _draw_logo(pdf, company)
+        brand_x = pdf.l_margin + (42 if logo_h else 0)
+        pdf.set_xy(brand_x, header_top)
+        pdf.set_text_color(*INK)
+        _font(pdf, size=13, bold=True)
+        pdf.cell(pdf.epw - (42 if logo_h else 0), 6, text=brand, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.set_x(brand_x)
+        pdf.set_text_color(*accent)
+        _font(pdf, size=14, bold=True)
+        pdf.cell(
+            pdf.epw - (42 if logo_h else 0),
+            7,
+            text=f"הצעת מחיר #{number}",
+            align="R",
+            new_x=XPos.LMARGIN,
+            new_y=YPos.NEXT,
+        )
+        pdf.set_y(max(pdf.get_y(), header_top + max(logo_h, 14)) + 2)
+
+        # Summary strip — total hierarchy
+        summary_bits = [f"סה״כ לתשלום {money(document.get('total_gross'))} כולל מע״מ"]
+        if until:
+            summary_bits.append(f"בתוקף עד {until}")
+        pdf.set_fill_color(*accent_soft)
+        pdf.set_draw_color(*accent)
+        pdf.set_line_width(0.3)
+        y0 = pdf.get_y()
+        pdf.rect(pdf.l_margin, y0, pdf.epw, 8, style="FD")
+        pdf.set_xy(pdf.l_margin + 2, y0 + 1.5)
+        pdf.set_text_color(*accent)
+        _font(pdf, size=9, bold=True)
+        pdf.cell(pdf.epw - 4, 5, text=" · ".join(summary_bits), align="R")
+        pdf.set_y(y0 + 10)
+
+        if title:
+            pdf.set_text_color(*INK)
+            _right_text(pdf, title, size=12, bold=True, h=6)
+        if lead:
+            pdf.set_text_color(*MUTED)
+            _right_text(pdf, lead, size=9, h=4.5)
+        if system_summary:
+            pdf.set_text_color(*MUTED)
+            _right_text(pdf, f"סיכום מערכת: {system_summary}", size=8.5, h=4.2)
+
+        # מאת / עבור parties
+        _ensure_space(pdf, 28)
+        pdf.ln(1)
+        col_w = (pdf.epw - 4) / 2
+        y_parties = pdf.get_y()
+        # Right column = מאת (RTL first)
+        pdf.set_xy(pdf.l_margin + col_w + 4, y_parties)
+        pdf.set_text_color(*accent)
+        _font(pdf, size=9, bold=True)
+        pdf.cell(col_w, 5, text="מאת", align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.set_x(pdf.l_margin + col_w + 4)
+        pdf.set_text_color(*INK)
+        _font(pdf, size=11, bold=True)
+        pdf.cell(col_w, 5.5, text=brand, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        y_from = pdf.get_y()
+        for label, val in (
+            ("טלפון", company_phone),
+            (bn_label, bn_value),
+            ("דוא״ל", company_email),
+        ):
+            if not val:
+                continue
+            pdf.set_x(pdf.l_margin + col_w + 4)
+            pdf.set_text_color(*MUTED)
+            _font(pdf, size=8)
+            shown = _ltr(val) if label != bn_label else f"{label} {_ltr(val)}"
+            if label == bn_label:
+                pdf.cell(col_w, 4, text=shown, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            else:
+                pdf.cell(col_w, 4, text=f"{label}: {_ltr(val)}", align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        y_from_end = pdf.get_y()
+
+        # Left column = עבור
+        pdf.set_xy(pdf.l_margin, y_parties)
+        pdf.set_text_color(*accent)
+        _font(pdf, size=9, bold=True)
+        pdf.cell(col_w, 5, text="עבור", align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        pdf.set_x(pdf.l_margin)
+        pdf.set_text_color(*INK)
+        _font(pdf, size=11, bold=True)
+        pdf.cell(col_w, 5.5, text=customer_name or "—", align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        who_site = " · ".join(p for p in (site_name, site_addr) if p and p != customer_name)
+        if who_site:
+            pdf.set_x(pdf.l_margin)
+            pdf.set_text_color(*MUTED)
+            _font(pdf, size=8.5)
+            pdf.cell(col_w, 4.5, text=who_site, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        for label, val in (("טלפון", customer_phone), ("כתובת", site_addr if site_addr != who_site else "")):
+            if not val:
+                continue
+            pdf.set_x(pdf.l_margin)
+            pdf.set_text_color(*MUTED)
+            _font(pdf, size=8)
+            pdf.cell(col_w, 4, text=f"{label}: {_ltr(val) if label == 'טלפון' else val}", align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        y_to_end = pdf.get_y()
+        pdf.set_y(max(y_from_end, y_to_end, y_from) + 2)
+
+        pdf.set_draw_color(*accent)
+        pdf.set_line_width(0.45)
+        y = pdf.get_y()
+        pdf.line(pdf.l_margin, y, pdf.l_margin + pdf.epw, y)
+        pdf.ln(4)
     else:
-        pdf.set_y(header_top)
-    pdf.set_x(company_x)
-    pdf.set_text_color(*INK)
-    _font(pdf, size=12, bold=True)
-    pdf.cell(pdf.epw * 0.55, 6, text=brand, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-    if _flag("headerCompany", True):
-        if legal and legal != brand:
-            pdf.set_x(company_x)
-            pdf.set_text_color(*MUTED)
-            _font(pdf, size=8)
-            pdf.cell(pdf.epw * 0.55, 4, text=legal, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        bn = _txt(company.get("business_number"))
-        if bn and _flag("showBusinessNumber", True):
-            label = _txt(company.get("business_number_label")) or "ח.פ."
-            pdf.set_x(company_x)
-            pdf.set_text_color(*MUTED)
-            _font(pdf, size=8)
-            pdf.cell(
-                pdf.epw * 0.55,
-                4,
-                text=f"{label} {_ltr(bn)}",
-                align="R",
-                new_x=XPos.LMARGIN,
-                new_y=YPos.NEXT,
-            )
-        if _flag("showCompanyAddress", True):
-            addr = _txt(company.get("address") or company.get("address_line"))
-            if addr:
+        # ── Staff / export letterhead (legacy layout) ──
+        header_top = pdf.get_y()
+        logo_h = 0.0
+        if _flag("headerLogo", True) and _flag("showLogo", True):
+            logo_h = _draw_logo(pdf, company)
+
+        pdf.set_xy(pdf.l_margin, header_top)
+        pdf.set_text_color(*accent)
+        _font(pdf, size=16, bold=True)
+        pdf.cell(pdf.epw * 0.42, 7, text="הצעת מחיר", align="L")
+        pdf.set_xy(pdf.l_margin, header_top + 7)
+        pdf.set_text_color(*INK)
+        _font(pdf, size=13, bold=True)
+        pdf.set_text_shaping(False)
+        pdf.cell(pdf.epw * 0.42, 6, text=_ltr(number), align="L")
+        pdf.set_text_shaping(use_shaping_engine=True, direction="rtl")
+        pdf.set_xy(pdf.l_margin, header_top + 13)
+        pdf.set_text_color(*MUTED)
+        _font(pdf, size=8.5)
+        meta_l = " · ".join(m for m in (issued, f"בתוקף עד {until}" if until else "") if m)
+        if meta_l:
+            pdf.cell(pdf.epw * 0.42, 4.5, text=meta_l, align="L")
+
+        company_x = pdf.l_margin + pdf.epw * 0.45
+        if logo_h:
+            pdf.set_y(header_top + logo_h + 1)
+        else:
+            pdf.set_y(header_top)
+        pdf.set_x(company_x)
+        pdf.set_text_color(*INK)
+        _font(pdf, size=12, bold=True)
+        pdf.cell(pdf.epw * 0.55, 6, text=brand, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        if _flag("headerCompany", True):
+            if legal and legal != brand:
                 pdf.set_x(company_x)
                 pdf.set_text_color(*MUTED)
                 _font(pdf, size=8)
-                pdf.cell(pdf.epw * 0.55, 4, text=addr, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-    if _flag("headerContact", True):
-        contact_bits = [_txt(company.get("phone")), _txt(company.get("email")), _txt(company.get("website"))]
-        contact = " · ".join(b for b in contact_bits if b)
-        if contact:
-            pdf.set_x(company_x)
+                pdf.cell(pdf.epw * 0.55, 4, text=legal, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            if bn_value and _flag("showBusinessNumber", True):
+                pdf.set_x(company_x)
+                pdf.set_text_color(*MUTED)
+                _font(pdf, size=8)
+                pdf.cell(
+                    pdf.epw * 0.55,
+                    4,
+                    text=f"{bn_label} {_ltr(bn_value)}",
+                    align="R",
+                    new_x=XPos.LMARGIN,
+                    new_y=YPos.NEXT,
+                )
+            if _flag("showCompanyAddress", True):
+                addr = _txt(company.get("address") or company.get("address_line"))
+                if addr:
+                    pdf.set_x(company_x)
+                    pdf.set_text_color(*MUTED)
+                    _font(pdf, size=8)
+                    pdf.cell(pdf.epw * 0.55, 4, text=addr, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        if _flag("headerContact", True):
+            contact_bits = [company_phone, company_email, _txt(company.get("website"))]
+            contact = " · ".join(b for b in contact_bits if b)
+            if contact:
+                pdf.set_x(company_x)
+                pdf.set_text_color(*MUTED)
+                _font(pdf, size=8)
+                pdf.cell(pdf.epw * 0.55, 4, text=contact, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+
+        pdf.set_y(max(pdf.get_y(), header_top + 22) + 2)
+        if status_label:
+            pdf.set_fill_color(*accent_soft)
+            pdf.set_text_color(*accent)
+            _font(pdf, size=8, bold=True)
+            pdf.cell(28, 5.5, text=status_label, align="C", fill=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            pdf.ln(1)
+
+        if title:
+            pdf.set_text_color(*INK)
+            _right_text(pdf, title, size=12, bold=True, h=6)
+
+        show_customer_block = _flag("bodyCustomerSite", True) and _flag("showCustomer", True)
+        if show_customer_block and (customer_name or customer_phone or _txt(customer.get("email"))):
+            _ensure_space(pdf, 22)
+            pdf.set_text_color(*accent)
+            _font(pdf, size=9, bold=True)
+            pdf.cell(pdf.epw, 5, text="לכבוד", align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            pdf.set_text_color(*INK)
+            if customer_name:
+                _right_text(pdf, customer_name, size=11, bold=True, h=5.5)
+            cust_bn = _txt(customer.get("tax_id") or customer.get("business_number"))
+            if cust_bn and _flag("showCustomerBusinessNumber", True):
+                _right_text(pdf, f"ח.פ. {_ltr(cust_bn)}", size=8.5, h=4.5)
+            if _flag("showCustomerContact", True):
+                for label, val in (
+                    ("איש קשר", customer.get("contact_name")),
+                    ("טלפון", customer.get("phone")),
+                    ("דוא״ל", customer.get("email")),
+                ):
+                    v = _txt(val)
+                    if not v:
+                        continue
+                    if label == "איש קשר":
+                        _right_text(pdf, f"{label}: {v}", size=8.5, h=4.5)
+                    else:
+                        _right_text(pdf, f"{label}: {_ltr(v)}", size=8.5, h=4.5)
+            caddr = _txt(customer.get("address_line"))
+            if caddr:
+                _right_text(pdf, caddr, size=8.5, h=4.5)
+
+        show_site_block = _flag("bodyCustomerSite", True) and _flag("showSite", True)
+        if show_site_block and (site_name or (site_addr and _flag("showSiteAddress", True))):
+            pdf.ln(1)
+            pdf.set_text_color(*accent)
+            _font(pdf, size=9, bold=True)
+            pdf.cell(pdf.epw, 5, text="אתר / מיקום עבודה", align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            pdf.set_text_color(*INK)
+            if site_name:
+                _right_text(pdf, site_name, size=10, bold=True, h=5)
+            if site_addr and site_addr != site_name and _flag("showSiteAddress", True):
+                _right_text(pdf, site_addr, size=8.5, h=4.5)
+
+        if lead:
+            pdf.ln(0.5)
             pdf.set_text_color(*MUTED)
-            _font(pdf, size=8)
-            pdf.cell(pdf.epw * 0.55, 4, text=contact, align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+            _right_text(pdf, lead, size=9, h=4.5)
 
-    pdf.set_y(max(pdf.get_y(), header_top + 22) + 2)
-    if status_label:
-        pdf.set_fill_color(*accent_soft)
-        pdf.set_text_color(*accent)
-        _font(pdf, size=8, bold=True)
-        pdf.cell(28, 5.5, text=status_label, align="C", fill=True, new_x=XPos.LMARGIN, new_y=YPos.NEXT)
+        meta_bits = [f"גרסה {_ltr(version)}"]
+        if _txt(document.get("payment_terms")):
+            meta_bits.append(f"תנאי תשלום: {_txt(document.get('payment_terms'))}")
+        if meta_bits:
+            pdf.set_text_color(*MUTED)
+            _right_text(pdf, " · ".join(meta_bits), size=8, h=4.2)
+
         pdf.ln(1)
-
-    if title:
-        pdf.set_text_color(*INK)
-        _right_text(pdf, title, size=12, bold=True, h=6)
-
-    show_customer_block = _flag("bodyCustomerSite", True) and _flag("showCustomer", True)
-    if show_customer_block and (customer_name or _txt(customer.get("phone")) or _txt(customer.get("email"))):
-        _ensure_space(pdf, 22)
-        pdf.set_text_color(*accent)
-        _font(pdf, size=9, bold=True)
-        pdf.cell(pdf.epw, 5, text="לכבוד", align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        pdf.set_text_color(*INK)
-        if customer_name:
-            _right_text(pdf, customer_name, size=11, bold=True, h=5.5)
-        cust_bn = _txt(customer.get("tax_id") or customer.get("business_number"))
-        if cust_bn and _flag("showCustomerBusinessNumber", True):
-            _right_text(pdf, f"ח.פ. {_ltr(cust_bn)}", size=8.5, h=4.5)
-        if _flag("showCustomerContact", True):
-            for label, val in (
-                ("איש קשר", customer.get("contact_name")),
-                ("טלפון", customer.get("phone")),
-                ("דוא״ל", customer.get("email")),
-            ):
-                v = _txt(val)
-                if not v:
-                    continue
-                if label == "איש קשר":
-                    _right_text(pdf, f"{label}: {v}", size=8.5, h=4.5)
-                else:
-                    _right_text(pdf, f"{label}: {_ltr(v)}", size=8.5, h=4.5)
-        caddr = _txt(customer.get("address_line"))
-        if caddr:
-            _right_text(pdf, caddr, size=8.5, h=4.5)
-
-    show_site_block = _flag("bodyCustomerSite", True) and _flag("showSite", True)
-    if show_site_block and (site_name or (site_addr and _flag("showSiteAddress", True))):
-        pdf.ln(1)
-        pdf.set_text_color(*accent)
-        _font(pdf, size=9, bold=True)
-        pdf.cell(pdf.epw, 5, text="אתר / מיקום עבודה", align="R", new_x=XPos.LMARGIN, new_y=YPos.NEXT)
-        pdf.set_text_color(*INK)
-        if site_name:
-            _right_text(pdf, site_name, size=10, bold=True, h=5)
-        if site_addr and site_addr != site_name and _flag("showSiteAddress", True):
-            _right_text(pdf, site_addr, size=8.5, h=4.5)
-
-    if lead:
-        pdf.ln(0.5)
-        pdf.set_text_color(*MUTED)
-        _right_text(pdf, lead, size=9, h=4.5)
-
-    meta_bits = [f"גרסה {_ltr(version)}"]
-    if _txt(document.get("payment_terms")):
-        meta_bits.append(f"תנאי תשלום: {_txt(document.get('payment_terms'))}")
-    if meta_bits:
-        pdf.set_text_color(*MUTED)
-        _right_text(pdf, " · ".join(meta_bits), size=8, h=4.2)
-
-    pdf.ln(1)
-    pdf.set_draw_color(*accent)
-    pdf.set_line_width(0.45)
-    y = pdf.get_y()
-    pdf.line(pdf.l_margin, y, pdf.l_margin + pdf.epw, y)
-    pdf.ln(4)
+        pdf.set_draw_color(*accent)
+        pdf.set_line_width(0.45)
+        y = pdf.get_y()
+        pdf.line(pdf.l_margin, y, pdf.l_margin + pdf.epw, y)
+        pdf.ln(4)
 
     # B3: comparison table for ועד-בית alternatives (customer-safe totals only).
     alternatives = [
@@ -650,7 +801,7 @@ def render_quote_pdf(document: dict) -> tuple[bytes, str]:
                 start=1,
             ):
                 row = table.row()
-                row.cell(_money(alt.get("total_gross"), currency))
+                row.cell(money(alt.get("total_gross"), currency))
                 label = _txt(alt.get("label")) or f"חלופה {idx}"
                 if alt.get("is_recommended"):
                     label = f"{label} · מומלץ"
@@ -680,7 +831,8 @@ def render_quote_pdf(document: dict) -> tuple[bytes, str]:
         show_discount = _flag("showDiscountCol", True) and any(
             float(i.get("discount") or 0) for i in (document.get("items") or []) if isinstance(i, dict)
         )
-        show_sku = _flag("showSku", True)
+        # Public web hides SKU; staff PDF keeps template default (usually shown).
+        show_sku = _flag("showSku", False if is_public else True)
         show_qty = _flag("showQty", True)
         show_unit = _flag("showUnitPrice", True)
         show_line_total = _flag("showLineTotal", True)
@@ -758,17 +910,17 @@ def render_quote_pdf(document: dict) -> tuple[bytes, str]:
                     _font(pdf, size=8.5)
                     row = table.row()
                     if show_line_total:
-                        row.cell(_money_cell(item.get("line_net"), currency))
+                        row.cell(money_cell(item.get("line_net"), currency))
                     if show_discount:
                         disc = item.get("discount")
                         dtype = str(item.get("discount_type") or "amount").lower()
                         if float(disc or 0):
-                            disc_s = _pct(disc) if dtype in {"percent", "%"} else _money_cell(disc, currency)
+                            disc_s = _pct(disc) if dtype in {"percent", "%"} else money_cell(disc, currency)
                         else:
                             disc_s = "—"
                         row.cell(disc_s)
                     if show_unit:
-                        row.cell(_money_cell(item.get("unit_price"), currency))
+                        row.cell(money_cell(item.get("unit_price"), currency))
                     if show_qty:
                         row.cell(_qty(item.get("qty")))
                     row.cell(cell_desc)
@@ -815,18 +967,18 @@ def render_quote_pdf(document: dict) -> tuple[bytes, str]:
         quote_disc = float(document.get("quote_discount_amount") or 0)
         has_breakdown = document.get("items_subtotal") is not None
         if _flag("showSubtotal", True) and has_breakdown and (section_disc or quote_disc):
-            rows_data.append(("סכום השורות", _money(document.get("items_subtotal"), currency), False))
+            rows_data.append(("סכום השורות", money(document.get("items_subtotal"), currency), False))
         if _flag("showDiscountTotal", True):
             if section_disc:
-                rows_data.append(("הנחות סעיפים", f"-{_money(section_disc, currency)}", False))
+                rows_data.append(("הנחות סעיפים", f"-{money(section_disc, currency)}", False))
             disc = document.get("discount_value")
             if quote_disc or (disc and not has_breakdown):
                 dtype = document.get("discount_type")
                 dlabel = f"הנחת הצעה ({_pct(disc)})" if dtype == "percent" else "הנחת הצעה"
-                amount = _money(quote_disc, currency) if has_breakdown else _money(disc, currency)
+                amount = money(quote_disc, currency) if has_breakdown else money(disc, currency)
                 rows_data.append((dlabel, f"-{amount}", False))
         if _flag("showSubtotal", True):
-            rows_data.append(("לפני מע״מ", _money(document.get("subtotal_net"), currency), False))
+            rows_data.append(("לפני מע״מ", money(document.get("subtotal_net"), currency), False))
         vat_pct = document.get("vat_percent")
         vat_amount = document.get("vat_amount")
         tax_status = _txt(company.get("tax_status"))
@@ -835,17 +987,19 @@ def render_quote_pdf(document: dict) -> tuple[bytes, str]:
         )
         if show_vat:
             vat_label = f"מע״מ {_pct(vat_pct)}" if vat_pct is not None else "מע״מ"
-            rows_data.append((vat_label, _money(vat_amount, currency), False))
+            rows_data.append((vat_label, money(vat_amount, currency), False))
         if _flag("showGrandTotal", True):
+            # Match web QuoteDocument grand total label
+            grand_label = "סה״כ לתשלום" if is_public else ("סה״כ כולל מע״מ" if show_vat else "סה״כ לתשלום")
             rows_data.append(
-                ("סה״כ כולל מע״מ" if show_vat else "סה״כ לתשלום", _money(document.get("total_gross"), currency), True)
+                (grand_label, money(document.get("total_gross"), currency), True)
             )
         if float(document.get("optional_subtotal") or 0) > 0:
             rows_data.append(
-                ("פריטים אופציונליים (לא כלולים)", _money(document.get("optional_total_gross"), currency), False)
+                ("פריטים אופציונליים (לא כלולים)", money(document.get("optional_total_gross"), currency), False)
             )
             rows_data.append(
-                ("סה״כ כולל אופציונליים", _money(document.get("total_with_options_gross"), currency), False)
+                ("סה״כ כולל אופציונליים", money(document.get("total_with_options_gross"), currency), False)
             )
 
         box_h = 7 + len(rows_data) * 6.8 + 3
@@ -945,7 +1099,7 @@ def render_quote_pdf(document: dict) -> tuple[bytes, str]:
             pdf.cell(
                 pdf.epw - 6,
                 5,
-                text=f"תאריך אישור: {_date_he(approved_at)}  ·  חתימה דיגיטלית: ✓",
+                text=f"תאריך אישור: {date_he(approved_at)}  ·  חתימה דיגיטלית: ✓",
                 align="R",
                 new_x=XPos.LMARGIN,
                 new_y=YPos.NEXT,
@@ -957,28 +1111,40 @@ def render_quote_pdf(document: dict) -> tuple[bytes, str]:
                     pass
             pdf.set_y(y0 + box_h_sig + 2)
         else:
+            # Unsigned: never imply the quote is already signed.
             _section_label(pdf, _txt(signature.get("title")) or "אישור ההצעה")
             pdf.set_text_color(*MUTED)
-            _right_text(
-                pdf,
-                "האישור הרשמי מתבצע בקישור המאובטח ללקוח (חתימה דיגיטלית).",
-                size=8.5,
-                h=4.5,
-            )
+            if is_public:
+                _right_text(
+                    pdf,
+                    "מסמך זה טרם נחתם. האישור והחתימה הדיגיטלית מתבצעים בקישור המאובטח ללקוח.",
+                    size=8.5,
+                    h=4.5,
+                )
+            else:
+                _right_text(
+                    pdf,
+                    "האישור הרשמי מתבצע בקישור המאובטח ללקוח (חתימה דיגיטלית).",
+                    size=8.5,
+                    h=4.5,
+                )
             consent = _txt(signature.get("consent_he") or signature.get("consent_text"))
             if consent:
                 _right_text(pdf, consent, size=8, h=4.2)
-            pdf.ln(3)
-            pdf.set_text_color(*INK)
-            _font(pdf, size=8.5)
-            field_w = pdf.epw / 3
-            y = pdf.get_y()
-            for i, label in enumerate(
-                ("תאריך: ______________", "חתימה: ______________", "שם מלא: ______________")
-            ):
-                pdf.set_xy(pdf.l_margin + i * field_w, y)
-                pdf.cell(field_w - 2, 5, text=label, align="R")
-            pdf.set_y(y + 8)
+            if not is_public:
+                pdf.ln(3)
+                pdf.set_text_color(*INK)
+                _font(pdf, size=8.5)
+                field_w = pdf.epw / 3
+                y = pdf.get_y()
+                for i, label in enumerate(
+                    ("תאריך: ______________", "חתימה: ______________", "שם מלא: ______________")
+                ):
+                    pdf.set_xy(pdf.l_margin + i * field_w, y)
+                    pdf.cell(field_w - 2, 5, text=label, align="R")
+                pdf.set_y(y + 8)
+            else:
+                pdf.ln(2)
 
     buf = BytesIO()
     pdf.output(buf)

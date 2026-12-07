@@ -56,6 +56,23 @@ class JobPatch(BaseModel):
 class JobComplete(BaseModel):
     model_config = ConfigDict(extra="forbid")
     completion_notes: str | None = None
+    # Handover delivery evidence (commercial/technical record — not judicial service).
+    delivery: dict[str, Any] | None = None
+
+
+class JobHandoverDeliveryPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    delivery: dict[str, Any]
+    finalize: bool = False
+
+
+class JobHandoverPhysicalSignedCopy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    document_id: str = Field(min_length=1, max_length=80)
+    checksum: str = Field(min_length=32, max_length=128)
+    original_filename: str | None = Field(default=None, max_length=200)
+    mime_type: str | None = Field(default=None, max_length=120)
+    notes: str | None = Field(default=None, max_length=2000)
 
 
 class JobAssign(BaseModel):
@@ -183,6 +200,8 @@ class JobOut(BaseModel):
     customer_signer_name: str | None = None
     customer_signed_at: str | None = None
     customer_signed_by: str | None = None
+    # DEMO-5 / Handover 2.0: durable public certificate URL from completion_result.
+    handover_url: str | None = None
 
 
 def _ctx(client: UserClient, user: dict, workspace_id: UUID):
@@ -290,7 +309,17 @@ def _out(client: UserClient, workspace_id: UUID, row: dict, *, with_assignees: b
         customer_signer_name=row.get("customer_signer_name"),
         customer_signed_at=row.get("customer_signed_at"),
         customer_signed_by=row.get("customer_signed_by"),
+        handover_url=_handover_url_from_row(row),
     )
+
+
+def _handover_url_from_row(row: dict) -> str | None:
+    cr = row.get("completion_result")
+    if not isinstance(cr, dict):
+        return None
+    url = cr.get("handover_url")
+    return str(url).strip() if url else None
+
 
 
 def _patch_status(
@@ -785,6 +814,10 @@ def complete_job(
 
     actor = actor_id(user)
     settings = get_settings()
+    profile_rows = as_list(
+        client.get("profiles", params={"id": f"eq.{actor}", "select": "full_name", "limit": "1"})
+    )
+    actor_name = (profile_rows[0].get("full_name") if profile_rows else None) or None
     outcome = complete_installation(
         svc,
         workspace_id=str(workspace_id),
@@ -793,6 +826,9 @@ def complete_job(
         completion_notes=body.completion_notes,
         idempotency_key=key,
         web_public_url=settings.web_public_url,
+        delivery=body.delivery,
+        actor_name=str(actor_name) if actor_name else None,
+        actor_role=str(ctx.role_key) if getattr(ctx, "role_key", None) else None,
     )
     row = outcome["job"]
     if not outcome.get("replay"):
@@ -802,7 +838,13 @@ def complete_job(
             "jobs.complete",
             entity_type="job",
             entity_id=str(job_id),
-            metadata={"notes": bool(body.completion_notes), "handover": True},
+            metadata={
+                "notes": bool(body.completion_notes),
+                "handover": True,
+                "delivery_status": (body.delivery or {}).get("status")
+                if isinstance(body.delivery, dict)
+                else None,
+            },
         )
         _timeline_job(
             client,
@@ -839,6 +881,117 @@ def complete_job(
     }
 
 
+def _merge_completion_result(existing: dict, patch: dict[str, Any]) -> dict[str, Any]:
+    cr = existing.get("completion_result")
+    base = dict(cr) if isinstance(cr, dict) else {}
+    base.update(patch)
+    return base
+
+
+@router.get("/jobs/{job_id}/handover")
+def get_job_handover(
+    workspace_id: UUID,
+    job_id: UUID,
+    client: Annotated[UserClient, Depends(user_client)],
+    svc: Annotated[ServiceClient, Depends(service_client)],
+    user: Annotated[dict, Depends(current_user)],
+) -> dict[str, Any]:
+    """Office/field: active link + readiness issues for Handover Certificate 2.0."""
+    from ..handover_delivery import public_delivery_projection
+    from ..installation_complete import resolve_job_handover_link
+
+    ctx = _ctx(client, user, workspace_id)
+    existing = _load_job(client, workspace_id, job_id)
+    require(ctx, "jobs.view", resource=_ref(existing))
+    meta = resolve_job_handover_link(svc, str(workspace_id), existing)
+    cr = existing.get("completion_result") if isinstance(existing.get("completion_result"), dict) else {}
+    delivery = cr.get("delivery") if isinstance(cr.get("delivery"), dict) else None
+    meta["delivery"] = delivery
+    meta["delivery_public"] = public_delivery_projection(delivery)
+    return meta
+
+
+@router.patch("/jobs/{job_id}/handover/delivery")
+def patch_job_handover_delivery(
+    workspace_id: UUID,
+    job_id: UUID,
+    body: JobHandoverDeliveryPatch,
+    client: Annotated[UserClient, Depends(user_client)],
+    svc: Annotated[ServiceClient, Depends(service_client)],
+    user: Annotated[dict, Depends(current_user)],
+) -> dict[str, Any]:
+    """Update / finalize delivery evidence on a completed job (append-only attempts)."""
+    from ..handover_delivery import normalize_delivery_payload, public_delivery_projection
+
+    ctx = _ctx(client, user, workspace_id)
+    existing = _load_job(client, workspace_id, job_id)
+    require(ctx, "jobs.complete", resource=_ref(existing))
+    if str(existing.get("status") or "") != "completed":
+        raise ApiError(409, "RESOURCE_STATE", "ניתן לתעד מסירה רק לאחר השלמת העבודה")
+
+    actor = str(actor_id(user))
+    profile_rows = as_list(
+        client.get("profiles", params={"id": f"eq.{actor}", "select": "full_name", "limit": "1"})
+    )
+    actor_name = (profile_rows[0].get("full_name") if profile_rows else None) or None
+    cr = existing.get("completion_result") if isinstance(existing.get("completion_result"), dict) else {}
+    previous = cr.get("delivery") if isinstance(cr.get("delivery"), dict) else None
+    payload = dict(body.delivery)
+    if body.finalize:
+        payload["finalized"] = True
+    site_address_fallback = None
+    if existing.get("site_id"):
+        site_rows = as_list(
+            client.get(
+                "sites",
+                params={
+                    "id": f"eq.{existing['site_id']}",
+                    "workspace_id": f"eq.{workspace_id}",
+                    "select": "address",
+                    "limit": "1",
+                },
+            )
+        )
+        if site_rows:
+            addr = site_rows[0].get("address")
+            if isinstance(addr, dict):
+                site_address_fallback = ", ".join(
+                    str(p).strip()
+                    for p in (
+                        addr.get("line") or addr.get("street") or addr.get("formatted"),
+                        addr.get("city"),
+                    )
+                    if p
+                )
+    ws_rows = as_list(
+        client.get("workspaces", params={"id": f"eq.{workspace_id}", "select": "name", "limit": "1"})
+    )
+    normalized = normalize_delivery_payload(
+        payload,
+        actor_id=actor,
+        actor_name=str(actor_name) if actor_name else None,
+        actor_role=str(ctx.role_key) if getattr(ctx, "role_key", None) else None,
+        company_name=(ws_rows[0].get("name") if ws_rows else None),
+        site_address_fallback=site_address_fallback,
+        previous=previous,
+    )
+    merged = _merge_completion_result(existing, {"delivery": normalized})
+    svc.patch(
+        "jobs",
+        {"completion_result": merged},
+        params={"id": f"eq.{job_id}", "workspace_id": f"eq.{workspace_id}"},
+    )
+    write_audit(
+        client,
+        str(workspace_id),
+        "jobs.handover_delivery",
+        entity_type="job",
+        entity_id=str(job_id),
+        metadata={"status": normalized.get("status"), "finalized": bool(body.finalize)},
+    )
+    return {"delivery": normalized, "delivery_public": public_delivery_projection(normalized)}
+
+
 @router.post("/jobs/{job_id}/handover/link")
 def create_handover_link(
     workspace_id: UUID,
@@ -848,13 +1001,14 @@ def create_handover_link(
     user: Annotated[dict, Depends(current_user)],
 ) -> dict[str, Any]:
     from ..config import get_settings
-    from ..installation_complete import mint_handover_link
+    from ..installation_complete import mint_handover_link, handover_readiness_issues
 
     ctx = _ctx(client, user, workspace_id)
     existing = _load_job(client, workspace_id, job_id)
     require(ctx, "jobs.assign", resource=_ref(existing))
     if str(existing.get("status") or "") != "completed":
         raise ApiError(409, "RESOURCE_STATE", "ניתן להנפיק קישור מסירה רק לעבודה שהושלמה")
+    issues = handover_readiness_issues(svc, str(workspace_id), existing)
     warranties = as_list(
         svc.get(
             "warranties",
@@ -874,8 +1028,19 @@ def create_handover_link(
         warranty=warranties[0] if warranties else None,
     )
     base = get_settings().web_public_url.rstrip("/")
+    handover_url = f"{base}/h/{token}"
+    svc.patch(
+        "jobs",
+        {"completion_result": _merge_completion_result(existing, {"handover_url": handover_url})},
+        params={"id": f"eq.{job_id}", "workspace_id": f"eq.{workspace_id}"},
+    )
     write_audit(client, str(workspace_id), "jobs.handover_link", entity_type="job", entity_id=str(job_id))
-    return {"handover_url": f"{base}/h/{token}", "expires_at": expires.isoformat()}
+    return {
+        "handover_url": handover_url,
+        "expires_at": expires.isoformat(),
+        "ready_for_final": len(issues) == 0,
+        "issues": issues,
+    }
 
 
 @router.post("/jobs/{job_id}/handover/revoke")
@@ -899,8 +1064,176 @@ def revoke_handover_link(
             "revoked_at": "is.null",
         },
     )
+    cr = _merge_completion_result(existing, {"handover_url": None})
+    svc.patch(
+        "jobs",
+        {"completion_result": cr},
+        params={"id": f"eq.{job_id}", "workspace_id": f"eq.{workspace_id}"},
+    )
     write_audit(client, str(workspace_id), "jobs.handover_revoke", entity_type="job", entity_id=str(job_id))
     return {"status": "revoked"}
+
+
+@router.get("/jobs/{job_id}/handover/pdf")
+def get_job_handover_pdf(
+    workspace_id: UUID,
+    job_id: UUID,
+    client: Annotated[UserClient, Depends(user_client)],
+    svc: Annotated[ServiceClient, Depends(service_client)],
+    user: Annotated[dict, Depends(current_user)],
+    form: str = Query(default="digital"),
+):
+    """Authenticated handover PDF — digital certificate or physical blank-sign A4 form."""
+    from ..handover_pdf import render_handover_pdf
+    from ..installation_complete import assemble_handover_document
+    from ..pdf_response import pdf_response
+
+    ctx = _ctx(client, user, workspace_id)
+    existing = _load_job(client, workspace_id, job_id)
+    require(ctx, "jobs.view", resource=_ref(existing))
+    if str(existing.get("status") or "") != "completed":
+        raise ApiError(409, "RESOURCE_STATE", "תעודת מסירה זמינה רק לאחר השלמת העבודה")
+    variant = (form or "digital").strip().lower()
+    if variant not in {"digital", "physical"}:
+        raise ApiError(400, "VALIDATION_ERROR", "סוג טופס לא תקין", {"field": "form"})
+    document = assemble_handover_document(
+        svc, {"workspace_id": str(workspace_id), "job_id": str(job_id)}
+    )
+    # Physical print must never embed digital ink as wet-ink proof.
+    if variant == "physical" and isinstance(document.get("delivery"), dict):
+        delivery = dict(document["delivery"])
+        rsig = delivery.get("recipient_signature") if isinstance(delivery.get("recipient_signature"), dict) else {}
+        dsig = delivery.get("deliverer_signature") if isinstance(delivery.get("deliverer_signature"), dict) else {}
+        delivery["recipient_signature"] = {
+            **rsig,
+            "image_data_url": None,
+            "confirmation_text": None,
+        }
+        delivery["deliverer_signature"] = {**dsig, "image_data_url": None}
+        delivery["signing_mode"] = "physical"
+        delivery["signing_mode_label"] = "מסירה פיזית"
+        document = {**document, "delivery": delivery}
+    raw, filename = render_handover_pdf(document, form_variant=variant)
+    return pdf_response(raw, filename)
+
+
+@router.post("/jobs/{job_id}/handover/physical/print")
+def mark_job_handover_physical_print(
+    workspace_id: UUID,
+    job_id: UUID,
+    client: Annotated[UserClient, Depends(user_client)],
+    svc: Annotated[ServiceClient, Depends(service_client)],
+    user: Annotated[dict, Depends(current_user)],
+) -> dict[str, Any]:
+    """Record that a physical blank-sign form was printed — not a completed handover."""
+    from ..handover_delivery import mark_physical_printed, public_delivery_projection
+
+    ctx = _ctx(client, user, workspace_id)
+    existing = _load_job(client, workspace_id, job_id)
+    require(ctx, "jobs.complete", resource=_ref(existing))
+    if str(existing.get("status") or "") != "completed":
+        raise ApiError(409, "RESOURCE_STATE", "ניתן להדפיס טופס מסירה רק לאחר השלמת העבודה")
+    cr = existing.get("completion_result") if isinstance(existing.get("completion_result"), dict) else {}
+    previous = cr.get("delivery") if isinstance(cr.get("delivery"), dict) else {}
+    actor = str(actor_id(user))
+    updated = mark_physical_printed(previous or {}, actor_id=actor)
+    merged = _merge_completion_result(existing, {"delivery": updated})
+    svc.patch(
+        "jobs",
+        {"completion_result": merged},
+        params={"id": f"eq.{job_id}", "workspace_id": f"eq.{workspace_id}"},
+    )
+    write_audit(
+        client,
+        str(workspace_id),
+        "jobs.handover_physical_print",
+        entity_type="job",
+        entity_id=str(job_id),
+        metadata={"status": updated.get("status"), "print_version": (updated.get("print") or {}).get("version")},
+    )
+    return {
+        "delivery": updated,
+        "delivery_public": public_delivery_projection(updated),
+        "pdf_path": f"/api/v1/workspaces/{workspace_id}/jobs/{job_id}/handover/pdf?form=physical",
+    }
+
+
+@router.post("/jobs/{job_id}/handover/physical/signed-copy")
+def attach_job_handover_physical_signed_copy(
+    workspace_id: UUID,
+    job_id: UUID,
+    body: JobHandoverPhysicalSignedCopy,
+    client: Annotated[UserClient, Depends(user_client)],
+    svc: Annotated[ServiceClient, Depends(service_client)],
+    user: Annotated[dict, Depends(current_user)],
+) -> dict[str, Any]:
+    """Attach uploaded original scan/photo — required before physically_signed status."""
+    from ..handover_delivery import attach_physical_signed_copy, public_delivery_projection
+
+    ctx = _ctx(client, user, workspace_id)
+    existing = _load_job(client, workspace_id, job_id)
+    require(ctx, "jobs.complete", resource=_ref(existing))
+    if str(existing.get("status") or "") != "completed":
+        raise ApiError(409, "RESOURCE_STATE", "ניתן לצרף עותק חתום רק לאחר השלמת העבודה")
+
+    # Document must belong to this job and be a completed upload with checksum when provided.
+    doc = one_or_404(
+        client.get(
+            "documents",
+            params={
+                "id": f"eq.{body.document_id}",
+                "workspace_id": f"eq.{workspace_id}",
+                "entity_type": "eq.job",
+                "entity_id": f"eq.{job_id}",
+                "select": "id,byte_size,checksum,original_filename,mime_type,kind",
+                "limit": "1",
+            },
+        )
+    )
+    if doc.get("byte_size") is None:
+        raise ApiError(409, "RESOURCE_STATE", "המסמך עדיין לא הושלם בהעלאה", {"field": "document_id"})
+    checksum = (body.checksum or doc.get("checksum") or "").strip()
+    if not checksum or len(checksum) < 32:
+        raise ApiError(400, "VALIDATION_ERROR", "חסר hash של הקובץ", {"field": "checksum"})
+
+    cr = existing.get("completion_result") if isinstance(existing.get("completion_result"), dict) else {}
+    previous = cr.get("delivery") if isinstance(cr.get("delivery"), dict) else {}
+    cert_number = None
+    if isinstance(cr, dict):
+        cert_number = cr.get("handover_number") or cr.get("number")
+    actor = str(actor_id(user))
+    updated = attach_physical_signed_copy(
+        previous or {},
+        document_id=str(body.document_id),
+        checksum=checksum,
+        uploaded_by=actor,
+        original_filename=body.original_filename or doc.get("original_filename"),
+        mime_type=body.mime_type or doc.get("mime_type"),
+        notes=body.notes,
+        certificate_number=str(cert_number) if cert_number else None,
+    )
+    # After print, move through awaiting when attaching from printed.
+    if previous.get("status") == "printed_for_physical":
+        updated = {**updated, "status": "physically_signed_uploaded", "status_label": updated["status_label"]}
+    merged = _merge_completion_result(existing, {"delivery": updated})
+    svc.patch(
+        "jobs",
+        {"completion_result": merged},
+        params={"id": f"eq.{job_id}", "workspace_id": f"eq.{workspace_id}"},
+    )
+    write_audit(
+        client,
+        str(workspace_id),
+        "jobs.handover_physical_signed_copy",
+        entity_type="job",
+        entity_id=str(job_id),
+        metadata={
+            "document_id": body.document_id,
+            "checksum": checksum,
+            "status": updated.get("status"),
+        },
+    )
+    return {"delivery": updated, "delivery_public": public_delivery_projection(updated)}
 
 
 @router.post("/jobs/{job_id}/assign")
@@ -1133,9 +1466,12 @@ def list_checklist(
     ctx = _ctx(client, user, workspace_id)
     existing = _load_job(client, workspace_id, job_id)
     require(ctx, "jobs.view", resource=_ref(existing))
-    from ..authz.capabilities import require_capability
+    from ..authz.capabilities import evaluate_capability
 
-    require_capability(ctx, "jobs.checklist")
+    # Read soft-fails on Free: jobs are not seeded with checklist items without the
+    # capability, and FieldJob should not spam PLAN_LIMIT_REACHED on GET.
+    if not evaluate_capability(ctx, "jobs.checklist").allowed:
+        return []
     return _with_marker_names(client, as_list(
         client.get(
             "job_checklist_items",

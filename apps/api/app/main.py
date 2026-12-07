@@ -99,32 +99,26 @@ def create_app() -> FastAPI:
         openapi_url="/api/openapi.json",
     )
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=settings.cors_allow_origins(),
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
-
     buckets: dict[str, deque[float]] = defaultdict(deque)
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):
         request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
         request.state.request_id = request_id
-        key = request.client.host if request.client else "unknown"
-        now = time.time()
-        window = buckets[key]
-        while window and now - window[0] > 60:
-            window.popleft()
-        if len(window) > http_rate_limit_burst(settings.app_env):
-            return JSONResponse(
-                status_code=429,
-                content={"error": {"code": "RATE_LIMITED", "message": "יותר מדי בקשות", "details": {}}},
-                headers={"X-Request-Id": request_id},
-            )
-        window.append(now)
+        # Preflight must not consume the burst budget; browsers retry OPTIONS aggressively.
+        if request.method != "OPTIONS":
+            key = request.client.host if request.client else "unknown"
+            now = time.time()
+            window = buckets[key]
+            while window and now - window[0] > 60:
+                window.popleft()
+            if len(window) > http_rate_limit_burst(settings.app_env):
+                return JSONResponse(
+                    status_code=429,
+                    content={"error": {"code": "RATE_LIMITED", "message": "יותר מדי בקשות", "details": {}}},
+                    headers={"X-Request-Id": request_id},
+                )
+            window.append(now)
         started = time.perf_counter()
         response = await call_next(request)
         response.headers["X-Request-Id"] = request_id
@@ -203,6 +197,14 @@ def create_app() -> FastAPI:
     app.include_router(public_ssp_site.router)
     app.include_router(public_ssp_unit.router)
     app.include_router(workforce.router)
+    # Add last so CORS wraps rate-limit / early JSONResponses (Starlette insert(0)).
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_allow_origins(),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
     return app
 
 

@@ -118,6 +118,45 @@ def test_cors_preflight_allows_web_origin():
     assert res.headers.get("access-control-allow-origin") == origin
 
 
+def test_rate_limit_early_return_keeps_cors(monkeypatch):
+    """429 from the HTTP burst middleware must still expose ACAO (CORS outermost)."""
+    import app.main as main_mod
+    from app.config import get_settings
+
+    monkeypatch.setattr(main_mod, "http_rate_limit_burst", lambda _env: 2)
+    client = TestClient(main_mod.app)
+    origin = get_settings().cors_allow_origins()[0]
+    headers = {"Origin": origin}
+    last = None
+    for _ in range(5):
+        last = client.get("/health", headers=headers)
+    assert last is not None
+    assert last.status_code == 429
+    assert last.headers.get("access-control-allow-origin") == origin
+
+
+def test_options_preflight_skips_http_burst(monkeypatch):
+    import app.main as main_mod
+    from app.config import get_settings
+
+    monkeypatch.setattr(main_mod, "http_rate_limit_burst", lambda _env: 0)
+    client = TestClient(main_mod.app)
+    origin = get_settings().cors_allow_origins()[0]
+    # With burst 0 every non-OPTIONS request is 429; preflight must still succeed.
+    blocked = client.get("/health", headers={"Origin": origin})
+    assert blocked.status_code == 429
+    res = client.options(
+        "/api/v1/workspaces",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "authorization,content-type",
+        },
+    )
+    assert res.status_code in {200, 204}
+    assert res.headers.get("access-control-allow-origin") == origin
+
+
 def test_foundation_routes_require_bearer():
     client = TestClient(app)
     ws = "00000000-0000-0000-0000-000000000001"
